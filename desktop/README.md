@@ -1,0 +1,80 @@
+# REGULON masaüstü arayüzü
+
+Arayüz dili İngilizcedir. Sayılar İngilizce biçiminde gösterilir; para birimi TRY, saat dilimi İstanbul (UTC+3) olarak korunur. Kullanıcının kaydettiği ürün ve müşteri adları çevrilmez.
+
+JavaFX istemcisi lacivert navigasyon, beyaz çalışma yüzeyleri ve petrol mavisi işlem butonlarıyla düzenlenmiştir. Operasyon merkezinde kayıt sayımları, müşteri/sipariş araması, açık sipariş filtresi, seçili kayıt paneli ve modül kısayolları; doğrudan Ürünler menüsünde fotoğraflı ürün oluşturma, düzenleme ve varyant yönetimi bulunur. Sipariş durumları renkli etiketlerle gösterilir. Rapordaki on ana modül ve destek ekranları korunur. Veriler mevcut backend servislerinden okunur; işlem formları aynı servislerle kayıt yapar.
+
+
+## Başlatma ve giriş
+
+Güncel iş akışları: [İade, fason, geçmiş ve raporlar](../docs/completed-workflows.md).
+Ürün eklemek için doğrudan **Ürünler → + Yeni ürün → Fotoğraf seç** yolunu kullanın.
+
+Proje kökünde PowerShell ile:
+
+```powershell
+.\start-desktop.ps1
+```
+
+JDK 21 ve Maven gerekir. Betik varsa projedeki taşınabilir JDK 21'i kullanır, yoksa `JAVA_HOME` gerekir. Backend paketini yerel Maven deposuna kurup OpenJFX eklentisiyle arayüzü başlatır. İlk bağımlılık indirmeleri internet gerektirir. Betik her açılışta testleri tekrar çalıştırmaz.
+
+Kod güncellendiğinde açık eski pencere kendiliğinden yenilenmez; kapatıp bu komutla yeniden başlatın.
+
+- **Giriş yap:** Daha önce oluşturduğunuz kullanıcı adı ve parola.
+- **İlk kurulum:** Henüz kullanıcısı olmayan çalışma alanında ilk yönetici hesabını oluşturur. Kullanıcı adını ve 12–128 karakterlik parolayı siz belirlersiniz.
+- **Örnek sistem:** Ayrı bir yeni dosyada örnek ERP akışını oluşturur. Kullanıcı adı `demo-admin`; parola ekranda sizin belirlediğiniz paroladır. Hazır/gizli ortak parola yoktur. Bu seçenek her kullanıldığında yeni demo oluşturur.
+
+Varsayılan veritabanı `%LOCALAPPDATA%\Regulon\regulon.db` konumundadır. Örnek dosyalar seçili veritabanının üst klasöründeki `demos/demo-<UUID>.db` altında tutulur. Dosyanın tam yolu çalışma alanı etiketinin ipucunda görülür. Önceden oluşturulmuş demo veya farklı bir çalışma alanı için:
+
+```powershell
+.\start-desktop.ps1 -Database 'C:\calisma alani\regulon.db'
+```
+
+Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınca eski ortam değerini geri yükler. Giriş yapılana kadar veritabanı açılmaz. Mevcut çalışma verileri demo oluştururken değiştirilmez. Başarısız bir demo dosyası tanı için kalabilir; tekrar deneme yeni dosya kullanır.
+
+## Ekranlar ve işlemler
+
+| Ekran | Çalışan işlemler |
+| --- | --- |
+| Ana Sayfa | Genel kayıt sayımları, son beş sipariş, detay ekranına geçiş, yeni ürün ve sipariş kısayolları |
+| Ürünler | Kod/ad araması, fotoğraflı ürün oluşturma ve düzenleme, önizleme, SKU/beden/renk varyantları |
+| Siparişler | Numara/durum araması, sayfalama, sipariş oluşturma, ürün ekleme, taslak miktarı düzenleme, onay ve uygun durumlarda iptal |
+| Sipariş Detayı | Görselli kalemler; malzeme, üretim, kalite, maliyet, sevkiyat ve geçmiş sekmeleri |
+| Malzeme İhtiyacı | Kalem başına reçete sürümü seçimi, depoya göre ihtiyaç/stok/açık hesaplama, çok malzemeli yeni reçete sürümü |
+| Satın Alma | Tedarik siparişi, malzeme kalemi, siparişi verme, lot/rulo bazında mal kabul, uygun durumlarda iptal |
+| Stok ve Depolar | Bakiye ve lot/rulo listeleri, stok hareket geçmişi, manuel malzeme girişi |
+| Üretim Planlama | Sipariş kalemi ve reçeteye bağlı plan/tarih/miktar, üretimi başlatma, başlamamış planı iptal |
+| Kesim | Parti oluşturma, kullanılabilir lotlardan malzeme ayırma, tüm tahsisleri kapsayan brüt tüketim/fire ile tamamlama, uygun durumda iptal |
+| Dikim | Kesimden miktar teslim alma, tamamlanan/reddedilen miktar ve ret gerekçesi kaydı |
+| Kalite Kontrol | Denetim oluşturma, kabul/ret miktarı ve ret gerekçesi; kabulden mamul stok oluşması |
+| Maliyet | Malzeme birim fiyatlarıyla tahmin, gerçekleşen malzeme maliyeti, operasyon gideri ve kayıt kapsamı |
+| Sevkiyat | Siparişe bağlı taslak, onaylı mamul ekleme, sevkiyatı işleme, taslağı iptal |
+| Raporlar | Sipariş, stok, üretim ve maliyet tabloları; PDF/Excel dışa aktarımı, lot/rulo izlenebilirliği |
+| Yeni iş modülleri | Depolar arası transfer, model/koleksiyon, kalite onaylı iade ve değişim sevkiyatı, dikime/maliyete bağlı fason işler |
+| Activity History / Delivery Tracking | Kullanıcılı işlem geçmişi, teslimat ayrıntıları ve teslim kaydı |
+| Tanımlar | Müşteri, malzeme, depo ve tedarikçi oluşturma; ürün ve fotoğraf yönetimi ayrı Ürünler ekranındadır |
+| Yönetim | Yetkili kullanıcı oluşturma, rol/etkinlik değişiklikleri, güvenlik geçmişi, yeni dosyaya yedek oluşturma |
+
+İşlemler mevcut backend kurallarına bağlıdır. İptal, tahmin veya ilerleme gibi her işlem her kayıt durumunda geçerli değildir. Son denetimi backend yapar; başarısız işlem kullanıcıya bildirilir. Backend'deki bütün düzenleme/silme/rezervasyon yardımcı API'leri için ayrı kontrol eklenmiş değildir; tabloda listelenen temel akış uygulanmıştır.
+
+Menü ve işlem kontrolleri oturum izinlerine göre sunulur. Yönetim menüsü yalnızca yetkili kullanıcıya görünür. İzin bilgisi backend'den alınır; gizlenmiş düğme güvenlik sınırı değildir. Backend her işlemde güncel rolü/oturumu yeniden kontrol eder. Oturum geçersizleşirse giriş ekranına dönülür.
+
+## Ürün görselleri
+
+Demo tişörtü için [örnek ürün görseli](src/main/resources/com/regulon/desktop/images/sample-tshirt.png) paketlenmiştir; bu görsel gerçek ürün fotoğrafı iddiası taşımaz. Diğer ürünlerde görsel yoksa bu durum gösterilir.
+
+Kendi fotoğrafınızı eklemek için **Ürünler → ürünü seç → Ürünü / fotoğrafı düzenle** yolunu kullanın. PNG/JPEG, en fazla 10 MB ve 4096 × 4096 piksel kabul edilir. Hatalı dosya geçerli fotoğrafın yerine yazılmaz. Görseller seçili veritabanının yanında `desktop-assets/<veritabanı dosyası>.images/<ürün kimliği>.photo` altında tutulur; farklı çalışma alanlarının fotoğrafları ayrıdır. Ürün kimlikleri uygulama tarafından yönetilir.
+
+Fotoğraflar backend ürün şemasına eklenmemiş yerel yan dosyalardır. Mevcut SQLite yedeği bu dosyaları içermez; çalışma alanını taşırken ilgili `desktop-assets` klasörünü de ayrıca taşıyın. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
+
+## Mimari ve sınırlar
+
+`desktop` ayrı bir Maven projesidir. Kök backend JavaFX'e bağımlı değildir. İstemci SQL/repository/transaction callback kullanmaz. Servisler tek arka plan yürütücüsünde, kontroller FX iş parçacığında çalışır. Yazma sırasında kontroller devre dışıdır; otomatik işlem tekrarı yoktur. SQL nedenleri ve kimlik bilgileri kullanıcıya/loglara eklenmez.
+
+Miktarlar binde birlik tam sayılardan, para kuruştan kayıpsız çevrilir. Formlarda binlik ayırıcı kullanılmaz; miktarlar en fazla üç, para iki ondalık basamak kabul eder. Kumaş kartları yalnızca metre birimli tüketimleri toplar. Maliyet kaydı yokluğu sıfır maliyet sayılmaz. Tarih/saatler TSİ olarak biçimlendirilir.
+
+Rapordaki LAN/sunucu/PostgreSQL önerisi mevcut yerel Java/SQLite mimarisinden farklıdır. Bu çalışma çok bilgisayarlı ortak kullanım, web sunucusu veya tanıtım sitesi eklemez. İade/düzeltme, alıcıya teslim takibi ve fason entegrasyonu güncel iş akışları belgesinde açıklanır. Otomatik çizelgeleme, muhasebe, genel sistem ayarları ve satış siparişine doğrudan bağlı satın alma ilişkisi kapsam dışıdır. Yedekten geri dönüş uygulama kapalıyken yeni dosyaya yapılan mevcut bakım işlemi olarak kalır. Henüz Windows kurulum paketi veya bağımsız yürütülebilir JAR üretilmez.
+
+## Derleme
+
+Kök README içindeki derleme adımlarını kullanın. Bu paylaşımda otomatik test kaynakları bulunmaz.

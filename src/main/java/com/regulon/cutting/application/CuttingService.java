@@ -1,0 +1,207 @@
+package com.regulon.cutting.application;
+
+import com.regulon.common.domain.ErrorCode;
+import com.regulon.common.domain.RegulonException;
+import com.regulon.common.infrastructure.database.TransactionManager;
+import com.regulon.cutting.domain.*;
+import com.regulon.cutting.persistence.CuttingRepository;
+import com.regulon.inventory.application.StockPosting;
+import com.regulon.inventory.domain.MaterialUnit;
+import com.regulon.inventory.domain.StockQuantities;
+import com.regulon.inventory.persistence.StockRepository;
+import com.regulon.production.domain.ProductionOrder;
+import com.regulon.production.domain.ProductionStatus;
+import com.regulon.production.persistence.ProductionRepository;
+import com.regulon.security.application.Authorization;
+import com.regulon.security.domain.Permission;
+import com.regulon.security.domain.Session;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import static com.regulon.masterdata.domain.MasterDataValidation.*;
+import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
+
+/** Cutting quantity, waste and stock settlement share one application-owned transaction. */
+public final class CuttingService {
+    private final TransactionManager transactions;
+    private final Authorization authorization;
+    private final CuttingRepository cutting;
+    private final ProductionRepository production;
+    private final StockPosting posting;
+    private final StockRepository stock;
+
+    public CuttingService(TransactionManager transactions, Authorization authorization, CuttingRepository cutting,
+                          ProductionRepository production, StockPosting posting, StockRepository stock) {
+        this.transactions = Objects.requireNonNull(transactions);
+        this.authorization = Objects.requireNonNull(authorization);
+        this.cutting = Objects.requireNonNull(cutting);
+        this.production = Objects.requireNonNull(production);
+        this.posting = Objects.requireNonNull(posting);
+        this.stock = Objects.requireNonNull(stock);
+    }
+
+    public CuttingRecord create(Session session, String cuttingNumber, long productionId, long plannedQty) {
+        String number = code(cuttingNumber); id(productionId); units(plannedQty);
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
+            ProductionOrder order = production(c, productionId);
+            if (order.status() != ProductionStatus.MATERIAL_PREPARATION && order.status() != ProductionStatus.CUTTING) {
+                throw rule("Production is not open for cutting planning");
+            }
+            if (plannedQty > order.quantity() - cutting.plannedQuantity(c, productionId)) {
+                throw rule("Cutting plans exceed the production quantity");
+            }
+            long id = cutting.insert(c, number, productionId, plannedQty, actor);
+            if (order.status() == ProductionStatus.MATERIAL_PREPARATION) {
+                production.status(c, productionId, ProductionStatus.CUTTING);
+                production.history(c, productionId, order.status(), ProductionStatus.CUTTING, actor);
+            }
+            return record(c, id);
+        });
+    }
+
+    public CuttingAllocation allocate(Session session, long cuttingId, long lotId, long quantity) {
+        id(cuttingId); id(lotId); StockQuantities.positive(quantity);
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
+            CuttingRecord batch = record(c, cuttingId); planned(batch);
+            if (batch.allocations().size() >= 1000) invalid("A cutting batch supports at most 1000 allocations");
+            var lot = stock.findLot(c, lotId).orElseThrow(() -> missing("Stock lot"));
+            if (production.snapshot(c, batch.productionOrderId()).stream().noneMatch(m -> m.materialId() == lot.materialId())) {
+                throw rule("Allocated material is not in the production BOM snapshot");
+            }
+            if (batch.allocations().stream().anyMatch(a -> a.lotId() == lotId)) {
+                throw duplicate("Lot is already allocated to this cutting batch");
+            }
+            var reservation = posting.reserve(c, actor, "CUT_ALLOC:" + cuttingId + ":" + lotId,
+                    "CUTTING:" + cuttingId, lotId, quantity);
+            long allocation = cutting.allocate(c, cuttingId, lotId, reservation.id(), quantity);
+            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Cutting","MATERIAL_ALLOCATED",batch.cuttingNumber(),"Allocation #"+allocation+"; lot #"+lotId+"; quantity (thousandths) "+quantity);
+            return cutting.allocations(c, cuttingId).stream().filter(a -> a.id() == allocation).findFirst().orElseThrow();
+        });
+    }
+
+    public CuttingRecord complete(Session session, String operationKey, long cuttingId, long completedQty,
+                                  List<CuttingConsumptionInput> inputs) {
+        String key = required(operationKey, "Cutting operation key", 128); id(cuttingId); units(completedQty);
+        if (inputs == null || inputs.isEmpty() || inputs.size() > 1000 || inputs.stream().anyMatch(Objects::isNull)) {
+            invalid("Cutting completion requires 1 to 1000 allocation inputs");
+        }
+        List<CuttingConsumptionInput> checked = List.copyOf(inputs);
+        Map<Long, CuttingConsumptionInput> byAllocation = new HashMap<>();
+        for (var input : checked) {
+            if (byAllocation.put(input.allocationId(), input) != null) invalid("Allocation input is duplicated");
+        }
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
+            CuttingRecord batch = record(c, cuttingId);
+            if (cutting.operationExists(c, key) || batch.status() == CuttingStatus.COMPLETED) {
+                throw duplicate("Cutting completion was already posted");
+            }
+            planned(batch);
+            if (completedQty != batch.plannedQuantity()) throw rule("A cutting batch must complete its planned quantity");
+            ProductionOrder order = production(c, batch.productionOrderId());
+            if (order.status() != ProductionStatus.CUTTING) throw rule("Production is not in cutting");
+            validateConsumption(c, batch, completedQty, byAllocation);
+            for (var allocation : batch.allocations()) {
+                var input = byAllocation.get(allocation.id());
+                if (input.grossQty() > 0) {
+                    posting.settle(c, actor, "CUT_CONSUME:" + cuttingId + ":" + allocation.id(),
+                            allocation.reservationId(), input.grossQty(), true);
+                }
+                long unused = allocation.quantity() - input.grossQty();
+                if (unused > 0) {
+                    posting.settle(c, actor, "CUT_RELEASE:" + cuttingId + ":" + allocation.id(),
+                            allocation.reservationId(), unused, false);
+                }
+                cutting.consumption(c, cuttingId, allocation.id(), input.grossQty(), input.wasteQty());
+            }
+            cutting.complete(c, cuttingId, completedQty, key);
+            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Cutting","COMPLETED",batch.cuttingNumber(),"Completed units: "+completedQty);
+            if (cutting.completedQuantity(c, order.id()) == order.quantity()) {
+                production.status(c, order.id(), ProductionStatus.SEWING);
+                production.history(c, order.id(), order.status(), ProductionStatus.SEWING, actor);
+            }
+            return record(c, cuttingId);
+        });
+    }
+
+    private void validateConsumption(Connection c, CuttingRecord batch, long completed,
+                                     Map<Long, CuttingConsumptionInput> inputs) throws SQLException {
+        var expectedIds = new HashSet<Long>();
+        batch.allocations().forEach(a -> expectedIds.add(a.id()));
+        if (!expectedIds.equals(inputs.keySet())) invalid("Inputs must cover exactly this cutting batch's allocations");
+        var useful = new HashMap<Long, Long>();
+        try {
+            for (var allocation : batch.allocations()) {
+                var input = inputs.get(allocation.id());
+                if (input.grossQty() > allocation.quantity()) throw rule("Consumption exceeds the fabric allocation");
+                var reservation = stock.reservation(c, allocation.reservationId()).orElseThrow(() -> missing("Reservation"));
+                if (!reservation.status().equals("ACTIVE") || reservation.remainingQuantity() != allocation.quantity()) {
+                    throw rule("Cutting allocation reservation has already been changed");
+                }
+                var lot = stock.findLot(c, allocation.lotId()).orElseThrow(() -> missing("Stock lot"));
+                MaterialUnit unit = stock.materialUnit(c, lot.materialId()).orElseThrow(() -> missing("Material"));
+                if (unit == MaterialUnit.PIECE && (input.grossQty() % 1000 != 0 || input.wasteQty() % 1000 != 0)) {
+                    invalid("Piece consumption and waste must be whole units");
+                }
+                useful.merge(lot.materialId(), input.usefulQuantity(), Math::addExact);
+            }
+            var snapshot = production.snapshot(c, batch.productionOrderId());
+            var expectedMaterials = new HashSet<Long>();
+            for (var material : snapshot) {
+                expectedMaterials.add(material.materialId());
+                long required = Math.multiplyExact(material.quantityPerUnit(), completed);
+                if (useful.getOrDefault(material.materialId(), 0L) != required) {
+                    throw rule("Useful cutting consumption must exactly match the production BOM snapshot");
+                }
+            }
+            if (!expectedMaterials.containsAll(useful.keySet())) throw rule("Consumption includes a material outside the production snapshot");
+        } catch (ArithmeticException overflow) {
+            throw new RegulonException(ErrorCode.BUSINESS_RULE, "Cutting quantity exceeds the supported integer range", overflow);
+        }
+    }
+
+    public CuttingRecord cancel(Session session, long cuttingId) {
+        id(cuttingId);
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
+            CuttingRecord batch = record(c, cuttingId); planned(batch);
+            for (var allocation : batch.allocations()) {
+                var reservation = stock.reservation(c, allocation.reservationId()).orElseThrow(() -> missing("Reservation"));
+                if (reservation.remainingQuantity() != allocation.quantity() || !reservation.status().equals("ACTIVE")) {
+                    throw rule("Cutting allocation reservation has already been changed");
+                }
+                posting.settle(c, actor, "CUT_CANCEL:" + cuttingId + ":" + allocation.id(),
+                        allocation.reservationId(), allocation.quantity(), false);
+            }
+            cutting.cancel(c, cuttingId);
+            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Cutting","CANCELLED",batch.cuttingNumber(),"Cutting batch #"+cuttingId); return record(c, cuttingId);
+        });
+    }
+
+    public CuttingRecord get(Session session, long cuttingId) {
+        id(cuttingId);
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return record(c, cuttingId); });
+    }
+
+    public List<CuttingRecord> list(Session session, long productionId) { return list(session, productionId, 100, 0); }
+    public List<CuttingRecord> list(Session session, long productionId, int limit, int offset) {
+        id(productionId); page(limit, offset);
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS); production(c, productionId);
+            return cutting.list(c, productionId, limit, offset);
+        });
+    }
+
+    private CuttingRecord record(Connection c, long id) throws SQLException { return cutting.find(c, id).orElseThrow(() -> missing("Cutting record")); }
+    private ProductionOrder production(Connection c, long id) throws SQLException { return production.find(c, id).orElseThrow(() -> missing("Production order")); }
+    private static void planned(CuttingRecord record) { if (record.status() != CuttingStatus.PLANNED) throw rule("Only a planned cutting batch can be changed"); }
+    private static void units(long quantity) { if (quantity <= 0 || quantity > 1_000_000_000L) invalid("Cutting units must be 1 to 1000000000 whole units"); }
+    private static RegulonException rule(String message) { return new RegulonException(ErrorCode.BUSINESS_RULE, message); }
+    private static RegulonException duplicate(String message) { return new RegulonException(ErrorCode.DUPLICATE_OPERATION, message); }
+}

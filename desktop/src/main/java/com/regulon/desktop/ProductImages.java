@@ -1,0 +1,69 @@
+package com.regulon.desktop;
+
+import javafx.scene.Node;
+import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.StackPane;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.HashMap;
+import java.util.Map;
+import javax.imageio.ImageIO;
+
+/** Optional local photo sidecars. Backend product identity and migrations stay unchanged. */
+final class ProductImages {
+    private final Path directory;
+    private final Map<Long, Image> cache = new HashMap<>();
+    private static final class Sample {
+        private static final Image IMAGE = new Image(ProductImages.class.getResource("images/sample-tshirt.png").toExternalForm(), 420, 480, true, true);
+    }
+    ProductImages(Path database) { directory = database.getParent().resolve("desktop-assets").resolve(database.getFileName() + ".images"); }
+
+    Image sample() { return Sample.IMAGE; }
+    Node thumbnail(long product, String code, double size) {
+        Image image = cache.get(product);
+        if (image == null && Files.isRegularFile(directory.resolve(product + ".photo"))) {
+            try (var stream = Files.newInputStream(directory.resolve(product + ".photo"))) {
+                image = new Image(stream, 256, 256, true, true); if (!image.isError()) cache.put(product, image); else image = null;
+            } catch (IOException ignored) { /* Missing photo does not prevent business operations. */ }
+        }
+        boolean example = image == null && "DEMO-TEE".equals(code);
+        if (example) image = sample();
+        Node content;
+        if (image != null) { var view = new ImageView(image); view.setFitWidth(size - 8); view.setFitHeight(size - 8); view.setPreserveRatio(true); content = view; }
+        else { var text = new Label("No\nimage"); text.getStyleClass().add("photo-empty"); content = text; }
+        var frame = new StackPane(content); frame.setMinSize(size, size); frame.setPrefSize(size, size); frame.setMaxSize(size, size); frame.getStyleClass().add("product-photo");
+        Tooltip.install(frame, new Tooltip(example ? "Sample product image" : image == null ? "Add a product photo from Products." : "Product image"));
+        return frame;
+    }
+
+    void save(long productId, Path source) throws IOException {
+        if (productId < 1) throw new IllegalArgumentException("Invalid product.");
+        validate(source);
+        Files.createDirectories(directory);
+        Path temporary = Files.createTempFile(directory, "photo-", ".tmp");
+        try {
+            Files.copy(source, temporary, StandardCopyOption.REPLACE_EXISTING);
+            try { Files.move(temporary, directory.resolve(productId + ".photo"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+            catch (AtomicMoveNotSupportedException unavailable) { Files.move(temporary, directory.resolve(productId + ".photo"), StandardCopyOption.REPLACE_EXISTING); }
+        } finally { Files.deleteIfExists(temporary); }
+    }
+    static void validate(Path source) throws IOException {
+        if (Files.size(source) > 10_000_000) throw new IllegalArgumentException("Image must be at most 10 MB.");
+        try (var input = ImageIO.createImageInputStream(source.toFile())) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw new IllegalArgumentException("Choose a PNG or JPEG image.");
+            var reader = readers.next();
+            try {
+                reader.setInput(input);
+                String format = reader.getFormatName();
+                if (!(format.equalsIgnoreCase("PNG") || format.equalsIgnoreCase("JPEG")) || reader.getWidth(0) > 4096 || reader.getHeight(0) > 4096)
+                    throw new IllegalArgumentException("PNG/JPEG image must be at most 4096 x 4096 pixels.");
+                if (reader.read(0) == null) throw new IllegalArgumentException("Cannot read image.");
+            } finally { reader.dispose(); }
+        }
+    }
+    void invalidate(long product) { cache.remove(product); }
+}

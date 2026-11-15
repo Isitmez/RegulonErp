@@ -1,0 +1,6 @@
+package com.regulon.common.domain;
+
+public enum ErrorCode {
+    INVALID_INPUT, BUSINESS_RULE, AUTHENTICATION, AUTHORIZATION,
+    NOT_FOUND, DUPLICATE_OPERATION, DATABASE
+}

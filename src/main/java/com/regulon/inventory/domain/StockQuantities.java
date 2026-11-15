@@ -1,0 +1,29 @@
+package com.regulon.inventory.domain;
+
+import com.regulon.common.domain.ErrorCode;
+import com.regulon.common.domain.RegulonException;
+import com.regulon.masterdata.domain.MasterDataValidation;
+
+/** Material quantities are thousandths of the material's base unit. */
+public final class StockQuantities {
+    public static final long SCALE = 1_000;
+    public static final long MAXIMUM = 1_000_000_000_000L;
+    private StockQuantities() { }
+
+    public static long positive(long quantity) {
+        if (quantity <= 0 || quantity > MAXIMUM) throw new RegulonException(ErrorCode.INVALID_INPUT,
+                "Quantity must be positive and at most " + MAXIMUM + " fixed-point units");
+        return quantity;
+    }
+
+    public static void forUnit(long quantity, MaterialUnit unit) {
+        positive(quantity);
+        if (unit == MaterialUnit.PIECE && quantity % SCALE != 0) {
+            throw new RegulonException(ErrorCode.INVALID_INPUT, "Piece quantities must be whole units");
+        }
+    }
+
+    public static String text(String text, String field) {
+        return MasterDataValidation.required(text, field, 128);
+    }
+}

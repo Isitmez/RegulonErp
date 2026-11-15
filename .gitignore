@@ -1,0 +1,37 @@
+/target/
+/desktop/target/
+/tmp/
+/dist/
+/.m2/
+/.tools/
+# Local databases and product photos
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+**/desktop-assets/
+/backups/
+/legacy/
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+# Generated and editor files
+*.log
+/.idea/
+/.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini
