@@ -48,12 +48,19 @@ Ortak veya varsayılan parola yoktur. Standart çalışma veritabanı
 .\start-desktop.ps1 -Database 'C:\RegulonData\ekip-demo.db'
 ```
 
-PowerShell betik çalıştırmayı engellerse yalnızca o terminal oturumu için:
+Betik depo kökünden (`regulonapp`) de çalıştırılabilir; oradaki `start-desktop.ps1` bu betiğe yönlendirir.
+
+PowerShell "running scripts is disabled" hatası verirse betik çalıştırma kapalıdır. Kalıcı çözüm, yalnızca kendi
+kullanıcınız için yerel betiklere izin vermektir (bir kez çalıştırmanız yeterli):
 
 ```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\start-desktop.ps1
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 ```
+
+Yalnızca o terminal oturumu için: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+
+Betik her açılışta `clean` ile derler. Böylece IDE'lerin (ör. VS Code Java eklentisi) `target/classes` içine farklı bir
+Java sürümüyle yazdığı sınıf dosyaları kullanılmaz; aksi halde uygulama pencere açmadan takılabilir.
 
 ## İçerik
 

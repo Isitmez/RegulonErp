@@ -1,19 +1,44 @@
 package com.regulon.desktop;
 
+import javafx.scene.Group;
+import javafx.scene.SnapshotParameters;
+import javafx.scene.image.Image;
+import javafx.scene.image.WritableImage;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.SVGPath;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Stop;
+import javafx.scene.shape.*;
+import javafx.scene.transform.Scale;
+
+import java.util.List;
 
 /** Small original line drawings; no external font or web dependency. */
 final class Icons {
     private Icons() { }
-    static StackPane brand() {
-        var weave = new SVGPath();
-        weave.setContent("M3 8 L13 18 M7 4 L19 16 M11 2 L21 12 M3 14 L15 2 M5 20 L21 4 M11 22 L23 10");
-        weave.setFill(null); weave.setStroke(Color.WHITE); weave.setStrokeWidth(2.2);
-        weave.setStrokeLineCap(javafx.scene.shape.StrokeLineCap.ROUND);
-        var mark = new StackPane(weave); mark.getStyleClass().add("brand-mark");
-        mark.setMinSize(38, 38); mark.setPrefSize(38, 38); mark.setMaxSize(38, 38); return mark;
+    static StackPane brand() { return brand(38); }
+    /** The website logo mark (hub with three nodes), scaled from its 24-unit view box to {@code size} pixels. */
+    static StackPane brand(double size) {
+        var mark = mark(); double scale = size / 24; mark.setScaleX(scale); mark.setScaleY(scale);
+        var node = new StackPane(mark); node.setMinSize(size, size); node.setPrefSize(size, size); node.setMaxSize(size, size); return node;
+    }
+    /** Window icons rendered from the logo mark; must run on the FX thread. */
+    static List<Image> appIcons() {
+        var params = new SnapshotParameters(); params.setFill(Color.TRANSPARENT);
+        return java.util.stream.IntStream.of(16, 32, 48, 64, 256).mapToObj(s -> {
+            params.setTransform(new Scale(s / 24.0, s / 24.0));
+            return (Image) mark().snapshot(params, new WritableImage(s, s));
+        }).toList();
+    }
+    private static Group mark() {
+        var paint = new LinearGradient(0, 0, 24, 24, false, CycleMethod.NO_CYCLE, new Stop(0, Color.web("#1E5EFF")), new Stop(1, Color.web("#12C48B")));
+        var bounds = new Rectangle(24, 24, Color.TRANSPARENT);
+        var ring = new Circle(12, 12, 9); ring.setFill(null); ring.setOpacity(.45);
+        var group = new Group(bounds, ring, new Line(12, 12, 12, 3), new Line(12, 12, 4.2, 16.5), new Line(12, 12, 19.8, 16.5));
+        for (var n : group.getChildren()) if (n != bounds) { var s = (Shape) n; s.setStroke(paint); s.setStrokeWidth(1.8); s.setStrokeLineCap(StrokeLineCap.ROUND); }
+        for (double[] c : new double[][] { {12, 3, 2.6}, {4.2, 16.5, 2.6}, {19.8, 16.5, 2.6}, {12, 12, 2.2} }) group.getChildren().add(new Circle(c[0], c[1], c[2], paint));
+        return group;
     }
     static StackPane of(String name) {
         String path = switch (name) {
@@ -31,9 +56,16 @@ final class Icons {
             case "Reports" -> "M3 18 V11 M8 18 V6 M13 18 V9 M18 18 V2";
             case "Products", "Master Data" -> "M3 3 H9 V9 H3 Z M12 3 H18 V9 H12 Z M3 12 H9 V18 H3 Z M12 12 H18 V18 H12 Z";
             case "Administration" -> "M10 9 A3 3 0 1 0 10 3 A3 3 0 1 0 10 9 M3 18 V15 Q3 11 10 11 Q17 11 17 15 V18";
+            case "Model & Collections" -> "M2 10 L10 2 H18 V10 L10 18 Z M14.5 5.5 A1 1 0 1 0 14.4 5.5";
+            case "Warehouse Transfers" -> "M3 6 H17 M13 2 L17 6 L13 10 M17 14 H3 M7 10 L3 14 L7 18";
+            case "Returns & Rework" -> "M3 3 V8 H8 M3.6 8 A7 7 0 1 1 5 14.5";
+            case "Subcontracting" -> "M7 9 A3 3 0 1 0 7 3 A3 3 0 1 0 7 9 M1 18 V16 Q1 12 7 12 Q13 12 13 16 V18 M13.5 3.2 A3 3 0 0 1 13.5 8.8 M16 12.4 Q19 13.4 19 16 V18";
+            case "Delivery Tracking" -> "M10 19 C10 19 3 12.5 3 8 A7 7 0 0 1 17 8 C17 12.5 10 19 10 19 Z M10 10.5 A2.5 2.5 0 1 0 10 5.5 A2.5 2.5 0 1 0 10 10.5";
+            case "Activity History" -> "M10 19 A9 9 0 1 0 10 1 A9 9 0 1 0 10 19 M10 5 V10 L13.5 12";
             default -> "M4 10 H16 M10 4 V16";
         };
-        var shape = new SVGPath(); shape.setContent(path); shape.setFill(null); shape.setStroke(Color.web("#b8d9cb")); shape.setStrokeWidth(1.5);
+        var shape = new SVGPath(); shape.setContent(path); shape.setFill(null); shape.setStroke(Color.web("#94A3B8")); shape.setStrokeWidth(1.5);
+        shape.setStrokeLineCap(StrokeLineCap.ROUND); shape.setStrokeLineJoin(StrokeLineJoin.ROUND);
         var node = new StackPane(shape); node.setMinSize(22, 22); node.setPrefSize(22, 22); node.setMaxSize(22, 22); return node;
     }
 }

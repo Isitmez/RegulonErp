@@ -2,7 +2,13 @@
 
 Arayüz dili İngilizcedir. Sayılar İngilizce biçiminde gösterilir; para birimi TRY, saat dilimi İstanbul (UTC+3) olarak korunur. Kullanıcının kaydettiği ürün ve müşteri adları çevrilmez.
 
-JavaFX istemcisi lacivert navigasyon, beyaz çalışma yüzeyleri ve petrol mavisi işlem butonlarıyla düzenlenmiştir. Operasyon merkezinde kayıt sayımları, müşteri/sipariş araması, açık sipariş filtresi, seçili kayıt paneli ve modül kısayolları; doğrudan Ürünler menüsünde fotoğraflı ürün oluşturma, düzenleme ve varyant yönetimi bulunur. Sipariş durumları renkli etiketlerle gösterilir. Rapordaki on ana modül ve destek ekranları korunur. Veriler mevcut backend servislerinden okunur; işlem formları aynı servislerle kayıt yapar.
+JavaFX istemcisi Regulon web sitesiyle aynı marka kimliğini kullanır: mavi `#1E5EFF` → yeşil `#12C48B` gradyanı, lacivert navigasyon, beyaz kart yüzeyleri ve sitedeki üç düğümlü logo. Yazı tipi olarak uygulamaya gömülü Plus Jakarta Sans kullanılır (`resources/com/regulon/desktop/fonts`, SIL Open Font License).
+
+Uygulama açılışında giriş ekranından önce yaklaşık 2 saniyelik bir logo intro'su oynar (`IntroAnimation.java`). Tıklama veya herhangi bir tuş intro'yu geçer; oturumu kapatınca tekrar oynamaz. Otomatik ekran görüntüsü gibi durumlarda `-Dregulon.skipIntro=true` ya da `REGULON_SKIP_INTRO=1` ile kapatılabilir.
+
+Giriş ekranındaki mod sekmeleri (Sign in / Initial setup / Demo workspace) kayan bir seçim göstergesi kullanır (`SegmentedSlider.java`); başlık, buton ve ipucu metinleri ile "Confirm password" alanı mod değişince yumuşak geçişle güncellenir (`LoginTransitions.java`). Aynı kapatma ayarı bu form geçişlerini de anında yapar.
+
+Giriş gönderilince kart geri çekilir ve çalışma alanı açılırken bir yükleme ekranı gösterilir (`LoadingScreen.java`: logo, dönen gradyan halka ve moda göre durum metni; en az ~0,9 sn görünür). Başarılı girişte uygulama kabuğu sıralı bir girişle gelir (`ShellEntrance.java`: kenar menü soldan, üst çubuk yukarıdan, sayfa kartları sırayla aşağıdan yukarı); hata olursa kart hata mesajıyla geri döner. Kapatma ayarı açıkken yükleme ekranı ve giriş animasyonu atlanır. Operasyon merkezinde kayıt sayımları, müşteri/sipariş araması, açık sipariş filtresi, seçili kayıt paneli ve modül kısayolları; doğrudan Ürünler menüsünde fotoğraflı ürün oluşturma, düzenleme ve varyant yönetimi bulunur. Sipariş durumları renkli etiketlerle gösterilir. Rapordaki on ana modül ve destek ekranları korunur. Veriler mevcut backend servislerinden okunur; işlem formları aynı servislerle kayıt yapar.
 
 
 ## Başlatma ve giriş

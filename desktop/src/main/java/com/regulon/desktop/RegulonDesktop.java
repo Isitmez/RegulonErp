@@ -11,6 +11,9 @@ import com.regulon.reporting.domain.InventoryBalance;
 import com.regulon.security.domain.Session;
 import com.regulon.security.domain.Permission;
 import javafx.application.Application;
+import javafx.animation.FadeTransition;
+import javafx.animation.Interpolator;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -21,6 +24,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -48,6 +52,7 @@ public final class RegulonDesktop extends Application {
     private String username;
     private boolean demo;
     private boolean closing;
+    private boolean introShown;
     private String section;
     private long viewVersion;
     private Set<Permission> permissions = Set.of();
@@ -69,6 +74,9 @@ public final class RegulonDesktop extends Application {
         images = new ProductImages(config.file());
         stage.setTitle("REGULON - Textile Production Management");
         stage.setMinWidth(1120); stage.setMinHeight(740);
+        for (String w : List.of("Regular", "SemiBold", "Bold", "ExtraBold"))
+            try (var font = RegulonDesktop.class.getResourceAsStream("fonts/PlusJakartaSans-" + w + ".ttf")) { if (font != null) javafx.scene.text.Font.loadFont(font, 13); } catch (java.io.IOException ignored) { }
+        stage.getIcons().setAll(Icons.appIcons());
         root = new StackPane();
         var scene = new Scene(root, 1440, 900);
         scene.getStylesheets().add(getClass().getResource("regulon.css").toExternalForm());
@@ -92,6 +100,7 @@ public final class RegulonDesktop extends Application {
         var password = new PasswordField(); password.setPromptText("Password"); password.setId("password");
         var repeat = new PasswordField(); repeat.setPromptText("Confirm password"); repeat.setId("password-repeat");
         repeat.setVisible(false); repeat.setManaged(false);
+        var repeatSlot = LoginTransitions.collapsible(repeat); // animates the field and its gap in/out
         var hint = label("Choose Initial setup to create a new workspace.", "form-hint");
         hint.setWrapText(true);
         var submit = button("Sign in", "primary", () -> {
@@ -105,7 +114,7 @@ public final class RegulonDesktop extends Application {
             DatabaseConfig selected = example
                     ? new DatabaseConfig(config.file().getParent().resolve("demos").resolve("demo-" + UUID.randomUUID() + ".db"), 5000)
                     : config;
-            run(() -> {
+            Callable<LoginResult> work = () -> {
                 try {
                     if (example) ErpDemo.run(selected, secret);
                     var connected = Backend.initialize(selected);
@@ -113,42 +122,67 @@ public final class RegulonDesktop extends Application {
                     var active = connected.auth().authenticate(account, secret);
                     return new LoginResult(connected, active, selected, account, example || demo, connected.auth().permissions(active));
                 } finally { Arrays.fill(secret, '\0'); }
-            }, result -> {
+            };
+            Consumer<LoginResult> signedIn = result -> {
                 backend = result.backend(); session = result.session(); config = result.config();
                 username = result.username(); demo = result.demo(); queries = new DesktopQueries(backend); permissions = result.permissions();
                 images = new ProductImages(config.file()); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
-                openShell();
-            });
+            };
+            if (skipIntro()) { // automated runs: no loading screen, no entrance
+                run(work, result -> { signedIn.accept(result); openShell(false); });
+                return;
+            }
+            var loading = LoadingScreen.create(example ? "Building your demo workspace…" : create ? "Creating your administrator account…" : "Signing in…");
+            var slowDemo = new PauseTransition(Duration.millis(1500));
+            slowDemo.setOnFinished(e -> loading.setStatus("Generating sample orders and production data…"));
+            LoginPresentation.showLoading(password, loading);
+            if (example) slowDemo.play();
+            run(work, result -> {
+                slowDemo.stop();
+                signedIn.accept(result);
+                loading.finish(() -> { if (!closing) openShell(true); });
+            }, failure -> {
+                slowDemo.stop();
+                loading.cancel(() -> LoginPresentation.hideLoading(password, loading, null));
+            }, false); // input is blocked by the loading screen; disabling the root would dim it
         });
         submit.setId("login-submit"); submit.setDefaultButton(true); submit.setMaxWidth(Double.MAX_VALUE);
         modes.selectedToggleProperty().addListener((obs, old, selected) -> {
             boolean example = sample.isSelected(), first = setup.isSelected();
             if (selected == null) { signIn.setSelected(true); return; }
-            title.setText(example ? "Explore the demo" : first ? "Create your administrator" : "Welcome back");
+            LoginTransitions.swapText(title, example ? "Explore the demo" : first ? "Create your administrator" : "Welcome back");
             user.setDisable(example); user.setText(example ? ErpDemo.ADMIN_USERNAME : "");
             password.clear(); repeat.clear();
-            repeat.setVisible(example || first); repeat.setManaged(example || first);
-            submit.setText(example ? "Create demo workspace" : first ? "Create administrator account" : "Sign in");
-            hint.setText(example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12?128 characters."
-                    : first ? "For the first administrator account only. Choose a password with 12?128 characters."
+            LoginTransitions.reveal(repeat, example || first);
+            LoginTransitions.swapText(submit, example ? "Create demo workspace" : first ? "Create administrator account" : "Sign in");
+            LoginTransitions.swapText(hint, example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12–128 characters."
+                    : first ? "For the first administrator account only. Choose a password with 12–128 characters."
                     : "Enter your existing username and password.");
             message.setText("");
         });
         message = label("", "error"); message.setWrapText(true);
         var location = label("Workspace - " + config.file().getFileName(), "path-label"); location.setTooltip(new Tooltip(config.file().toString()));
-        var tabs = new HBox(4, signIn, setup, sample); tabs.getStyleClass().add("login-modes");
+        var tabs = SegmentedSlider.create(new HBox(4, signIn, setup, sample), modes);
         var form = new VBox(16, label("SIGN IN TO YOUR WORKSPACE", "eyebrow"), title, subtitle, tabs,
-                field("Username", user), field("Password", password), repeat, hint, submit, message, location);
+                field("Username", user), field("Password", password), repeatSlot, hint, submit, message, location);
         form.setMaxWidth(540); form.setMaxHeight(Region.USE_PREF_SIZE); form.setPadding(new Insets(32, 40, 32, 40));
-        root.getChildren().setAll(LoginPresentation.create(form));
+        boolean intro = !introShown && !skipIntro(); introShown = true;
+        root.getChildren().setAll(LoginPresentation.create(form, intro));
+    }
+
+    /** Opt-out for automated runs: -Dregulon.skipIntro=true or REGULON_SKIP_INTRO=1|true. */
+    private static boolean skipIntro() {
+        String env = System.getenv().getOrDefault("REGULON_SKIP_INTRO", "").strip();
+        return Boolean.getBoolean("regulon.skipIntro") || env.equals("1") || env.equalsIgnoreCase("true");
     }
 
     private record LoginResult(Backend backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }
 
-    private void openShell() {
+    /** With {@code entrance} (post-sign-in only) the shell fades in and {@link ShellEntrance} animates it. */
+    private void openShell(boolean entrance) {
         shell = new BorderPane();
-        var nav = new VBox(10); nav.getStyleClass().add("sidebar"); nav.setPrefWidth(224); nav.setMinWidth(224);
-        var logo = new HBox(10, Icons.brand(), new VBox(2, label("REGULON", "logo"), label("Your production workspace", "logo-caption"))); logo.setAlignment(Pos.CENTER_LEFT);
+        var nav = new VBox(10); nav.getStyleClass().add("sidebar"); nav.setPrefWidth(256); nav.setMinWidth(256);
+        var logo = new HBox(10, Icons.brand(34), new VBox(2, label("REGULON", "logo"), label("Your production workspace", "logo-caption"))); logo.setAlignment(Pos.CENTER_LEFT);
         VBox.setMargin(logo, new Insets(2, 0, 10, 0));
         nav.getChildren().addAll(logo, label("OVERVIEW", "nav-caption"));
         var items = new VBox(1); navigation.clear();
@@ -164,7 +198,7 @@ public final class RegulonDesktop extends Application {
         nav.getChildren().addAll(navScroll, new Separator(), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption"),
                 button("Sign out", "nav-button", this::logout));
         shell.setLeft(nav);
-        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module?"); jump.setPrefWidth(240);
+        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module…"); jump.setPrefWidth(240);
         jump.getItems().setAll(navigation.stream().map(Button::getText).toList());
         jump.setOnAction(event -> { if (jump.getValue() != null) navigate(jump.getValue()); });
         var topSpace = new Region(); HBox.setHgrow(topSpace, Priority.ALWAYS);
@@ -174,8 +208,18 @@ public final class RegulonDesktop extends Application {
         message = label("", "error"); message.setWrapText(true); message.setPadding(new Insets(8, 28, 12, 28));
         message.managedProperty().bind(message.textProperty().isNotEmpty()); message.visibleProperty().bind(message.managedProperty());
         shell.setBottom(message);
-        root.getChildren().setAll(frame);
+        // With the entrance, the shell fades in ON TOP of the sign-in backdrop (blobs) and the backdrop is removed
+        // afterwards, so the loading screen hands over without a blank frame in between.
+        if (entrance) { frame.setOpacity(0); root.getChildren().add(frame); }
+        else root.getChildren().setAll(frame);
         navigate("Home");
+        if (entrance) {
+            var fade = new FadeTransition(Duration.millis(240), frame);
+            fade.setToValue(1); fade.setInterpolator(Interpolator.EASE_OUT);
+            fade.setOnFinished(e -> { frame.setOpacity(1); if (root.getChildren().contains(frame)) root.getChildren().setAll(frame); });
+            fade.play();
+            ShellEntrance.play(nav, topbar, workArea);
+        }
     }
 
     void navigate(String name) {
@@ -220,10 +264,10 @@ public final class RegulonDesktop extends Application {
                     workspaceCount("Production order", data.productions(), "Production Planning"), workspaceCount("Warehouse", data.warehouses(), "Inventory & Warehouses"));
             counts.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
             var recent = orderTable(); recent.setId("dashboard-orders"); recent.setPrefHeight(300); recent.setMinHeight(180);
-            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers?"); HBox.setHgrow(search, Priority.ALWAYS);
+            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers…"); HBox.setHgrow(search, Priority.ALWAYS);
             var activeOnly = new ToggleButton("Open orders only"); activeOnly.setId("dashboard-active");
             var inspector = new VBox(12); inspector.getStyleClass().add("order-inspector");
-            var open = button("Open order details  ->", "secondary", () -> orderDetail(recent.getSelectionModel().getSelectedItem().order().id()));
+            var open = button("Open order details  →", "secondary", () -> orderDetail(recent.getSelectionModel().getSelectedItem().order().id()));
             open.disableProperty().bind(recent.getSelectionModel().selectedItemProperty().isNull());
             open.setMaxWidth(Double.MAX_VALUE);
             recent.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
@@ -273,7 +317,7 @@ public final class RegulonDesktop extends Application {
     }
     private void orders() {
         var content = page("Orders", "Search by order number and status; select a row to view its details.");
-        var term = new TextField(); term.setPromptText("Search order number?"); HBox.setHgrow(term, Priority.ALWAYS);
+        var term = new TextField(); term.setPromptText("Search order number…"); HBox.setHgrow(term, Priority.ALWAYS);
         var status = new ComboBox<OrderStatus>(); status.getItems().add(null); status.getItems().addAll(OrderStatus.values());
         status.setConverter(new StringConverter<>() {
             @Override public String toString(OrderStatus value) { return value == null ? "All statuses" : Display.status(value); }
@@ -296,7 +340,7 @@ public final class RegulonDesktop extends Application {
         term.setOnAction(e -> search.fire());
         previous.setOnAction(e -> { offset[0] -= DesktopQueries.PAGE_SIZE; load.run(); });
         next.setOnAction(e -> { offset[0] += DesktopQueries.PAGE_SIZE; load.run(); });
-        var open = button("Open order details  ->", "primary", () -> orderDetail(table.getSelectionModel().getSelectedItem().order().id()));
+        var open = button("Open order details  →", "primary", () -> orderDetail(table.getSelectionModel().getSelectedItem().order().id()));
         open.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
         table.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && !table.getSelectionModel().isEmpty()) open.fire(); });
         var create = button("+ New order", "primary", modules::createOrder); create.setVisible(can(Permission.MANAGE_ORDERS)); create.setManaged(can(Permission.MANAGE_ORDERS));
@@ -309,7 +353,7 @@ public final class RegulonDesktop extends Application {
         navigation.forEach(b -> { b.getStyleClass().remove("nav-active"); if (b.getText().equals(section)) b.getStyleClass().add("nav-active"); });
         viewVersion++;
         var content = page("Order Details", "Review order lines, costs and shipments in one place.");
-        content.getChildren().add(button("? Back to orders", "secondary", () -> navigate("Orders")));
+        content.getChildren().add(button("← Back to orders", "secondary", () -> navigate("Orders")));
         run(() -> queries.detail(session, id), detail -> {
             var identity = new HBox(16); identity.setAlignment(Pos.CENTER_LEFT); identity.getStyleClass().add("identity-bar");
             if (!detail.lines().isEmpty()) { var first = detail.lines().getFirst(); identity.getChildren().add(images.thumbnail(first.productId(), first.productCode(), 64)); }
@@ -399,11 +443,17 @@ public final class RegulonDesktop extends Application {
     }
 
     /** Serial work and disabled controls prevent overlapping writes and navigation races. */
-    <T> void run(Callable<T> work, Consumer<T> success) {
+    <T> void run(Callable<T> work, Consumer<T> success) { run(work, success, null); }
+
+    /** As {@link #run(Callable, Consumer)}; {@code failure} runs after the error message has been shown. */
+    <T> void run(Callable<T> work, Consumer<T> success, Consumer<Exception> failure) { run(work, success, failure, true); }
+
+    private <T> void run(Callable<T> work, Consumer<T> success, Consumer<Exception> onFailure, boolean lockRoot) {
         long version = viewVersion;
         message.getStyleClass().setAll("label", "error");
         message.setText("");
-        root.setDisable(true); stage.getScene().setCursor(javafx.scene.Cursor.WAIT);
+        if (lockRoot) root.setDisable(true);
+        stage.getScene().setCursor(javafx.scene.Cursor.WAIT);
         worker.submit(() -> {
             try {
                 T value = work.call();
@@ -421,6 +471,7 @@ public final class RegulonDesktop extends Application {
                         session = null; backend = null; queries = null; login();
                     }
                     message.setText(Display.error(failure));
+                    if (onFailure != null) onFailure.accept(failure);
                 });
             }
         });
