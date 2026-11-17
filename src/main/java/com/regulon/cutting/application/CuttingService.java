@@ -1,5 +1,6 @@
 package com.regulon.cutting.application;
 
+import com.regulon.activity.persistence.ActivityRepository;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.TransactionManager;
@@ -80,7 +81,7 @@ public final class CuttingService {
             var reservation = posting.reserve(c, actor, "CUT_ALLOC:" + cuttingId + ":" + lotId,
                     "CUTTING:" + cuttingId, lotId, quantity);
             long allocation = cutting.allocate(c, cuttingId, lotId, reservation.id(), quantity);
-            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Cutting","MATERIAL_ALLOCATED",batch.cuttingNumber(),"Allocation #"+allocation+"; lot #"+lotId+"; quantity (thousandths) "+quantity);
+            ActivityRepository.record(c,actor,"Cutting","MATERIAL_ALLOCATED",batch.cuttingNumber(),"Allocation #"+allocation+"; lot #"+lotId+"; quantity (thousandths) "+quantity);
             return cutting.allocations(c, cuttingId).stream().filter(a -> a.id() == allocation).findFirst().orElseThrow();
         });
     }
@@ -121,7 +122,7 @@ public final class CuttingService {
                 cutting.consumption(c, cuttingId, allocation.id(), input.grossQty(), input.wasteQty());
             }
             cutting.complete(c, cuttingId, completedQty, key);
-            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Cutting","COMPLETED",batch.cuttingNumber(),"Completed units: "+completedQty);
+            ActivityRepository.record(c,actor,"Cutting","COMPLETED",batch.cuttingNumber(),"Completed units: "+completedQty);
             if (cutting.completedQuantity(c, order.id()) == order.quantity()) {
                 production.status(c, order.id(), ProductionStatus.SEWING);
                 production.history(c, order.id(), order.status(), ProductionStatus.SEWING, actor);
@@ -180,7 +181,7 @@ public final class CuttingService {
                         allocation.reservationId(), allocation.quantity(), false);
             }
             cutting.cancel(c, cuttingId);
-            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Cutting","CANCELLED",batch.cuttingNumber(),"Cutting batch #"+cuttingId); return record(c, cuttingId);
+            ActivityRepository.record(c,actor,"Cutting","CANCELLED",batch.cuttingNumber(),"Cutting batch #"+cuttingId); return record(c, cuttingId);
         });
     }
 

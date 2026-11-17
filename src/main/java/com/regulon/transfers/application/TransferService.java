@@ -1,5 +1,6 @@
 package com.regulon.transfers.application;
 
+import com.regulon.activity.persistence.ActivityRepository;
 import com.regulon.common.domain.*;
 import com.regulon.common.infrastructure.database.TransactionManager;
 import com.regulon.inventory.application.StockPosting;
@@ -37,7 +38,7 @@ public final class TransferService {
             StockQuantities.forUnit(quantity,stock.materialUnit(c,source.materialId()).orElseThrow(()->missing("Material")));
             if(source.availableQuantity()<quantity)throw rule("Insufficient available source stock");
             var result=transfer(c,transfers.insert(c,number,sourceLotId,destinationWarehouseId,quantity,actor));
-            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Warehouse Transfers","CREATED",number,"Source lot #"+sourceLotId+"; destination warehouse #"+destinationWarehouseId+"; quantity (thousandths) "+quantity);
+            ActivityRepository.record(c,actor,"Warehouse Transfers","CREATED",number,"Source lot #"+sourceLotId+"; destination warehouse #"+destinationWarehouseId+"; quantity (thousandths) "+quantity);
             return result;
         });
     }

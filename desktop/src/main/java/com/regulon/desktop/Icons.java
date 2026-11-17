@@ -40,6 +40,7 @@ final class Icons {
         for (double[] c : new double[][] { {12, 3, 2.6}, {4.2, 16.5, 2.6}, {19.8, 16.5, 2.6}, {12, 12, 2.2} }) group.getChildren().add(new Circle(c[0], c[1], c[2], paint));
         return group;
     }
+    static StackPane search() { return of("Search"); }
     static StackPane of(String name) {
         String path = switch (name) {
             case "Home" -> "M2 8 L10 2 L18 8 M4 7 L4 18 L8 18 L8 12 L12 12 L12 18 L16 18 L16 7";
@@ -62,6 +63,11 @@ final class Icons {
             case "Subcontracting" -> "M7 9 A3 3 0 1 0 7 3 A3 3 0 1 0 7 9 M1 18 V16 Q1 12 7 12 Q13 12 13 16 V18 M13.5 3.2 A3 3 0 0 1 13.5 8.8 M16 12.4 Q19 13.4 19 16 V18";
             case "Delivery Tracking" -> "M10 19 C10 19 3 12.5 3 8 A7 7 0 0 1 17 8 C17 12.5 10 19 10 19 Z M10 10.5 A2.5 2.5 0 1 0 10 5.5 A2.5 2.5 0 1 0 10 10.5";
             case "Activity History" -> "M10 19 A9 9 0 1 0 10 1 A9 9 0 1 0 10 19 M10 5 V10 L13.5 12";
+            case "Search" -> "M8.5 15 A6.5 6.5 0 1 0 8.5 2 A6.5 6.5 0 1 0 8.5 15 M13.2 13.2 L18 18";
+            case "Sun" -> "M10 14 A4 4 0 1 0 10 6 A4 4 0 1 0 10 14 M10 1 V3 M10 17 V19 M1 10 H3 M17 10 H19 M3.6 3.6 L5 5 M15 15 L16.4 16.4 M3.6 16.4 L5 15 M15 5 L16.4 3.6";
+            case "Moon" -> "M17 12.5 A7.5 7.5 0 1 1 7.5 3 A6 6 0 0 0 17 12.5 Z";
+            case "Refresh" -> "M17 4 V8.5 H12.5 M16.6 8.3 A7 7 0 1 0 17 12";
+            case "Sign out" -> "M8 3 H3 V17 H8 M13 6 L17 10 L13 14 M17 10 H7";
             default -> "M4 10 H16 M10 4 V16";
         };
         var shape = new SVGPath(); shape.setContent(path); shape.setFill(null); shape.setStroke(Color.web("#94A3B8")); shape.setStrokeWidth(1.5);

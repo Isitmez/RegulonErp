@@ -1,11 +1,11 @@
 package com.regulon.security.persistence;
 
+import com.regulon.common.infrastructure.database.Sql;
 import com.regulon.security.domain.Role;
 import com.regulon.security.domain.UserView;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -18,112 +18,65 @@ public final class SecurityRepository {
         @Override public String toString() { return "Account[id=" + id + "]"; }
     }
 
-    public Account findByUsername(Connection connection, String username) throws SQLException {
-        try (var statement = connection.prepareStatement("SELECT * FROM users WHERE username=?")) {
-            statement.setString(1, username);
-            try (var result = statement.executeQuery()) { return result.next() ? account(result) : null; }
-        }
+    public Account findByUsername(Connection c, String username) throws SQLException {
+        return Sql.one(c, "SELECT * FROM users WHERE username=?", SecurityRepository::account, username).orElse(null);
     }
 
-    public Account findById(Connection connection, long id) throws SQLException {
-        try (var statement = connection.prepareStatement("SELECT * FROM users WHERE id=?")) {
-            statement.setLong(1, id);
-            try (var result = statement.executeQuery()) { return result.next() ? account(result) : null; }
-        }
+    public Account findById(Connection c, long id) throws SQLException {
+        return Sql.one(c, "SELECT * FROM users WHERE id=?", SecurityRepository::account, id).orElse(null);
     }
 
-    public long countUsers(Connection connection) throws SQLException {
-        try (var statement = connection.prepareStatement("SELECT count(*) FROM users"); var result = statement.executeQuery()) {
-            result.next(); return result.getLong(1);
-        }
+    public long countUsers(Connection c) throws SQLException {
+        return Sql.number(c, "SELECT count(*) FROM users");
     }
 
-    public long insert(Connection connection, String username, String hash) throws SQLException {
-        try (var statement = connection.prepareStatement("INSERT INTO users(username,password_hash) VALUES (?,?) RETURNING id")) {
-            statement.setString(1, username); statement.setString(2, hash);
-            try (var result = statement.executeQuery()) { result.next(); return result.getLong(1); }
-        }
+    public long insert(Connection c, String username, String hash) throws SQLException {
+        return Sql.insert(c, "INSERT INTO users(username, password_hash) VALUES (?, ?)", username, hash);
     }
 
-    public Set<Role> roles(Connection connection, long userId) throws SQLException {
+    public Set<Role> roles(Connection c, long userId) throws SQLException {
         Set<Role> roles = EnumSet.noneOf(Role.class);
-        try (var statement = connection.prepareStatement("SELECT role_name FROM user_roles WHERE user_id=?")) {
-            statement.setLong(1, userId);
-            try (var result = statement.executeQuery()) { while (result.next()) roles.add(Role.valueOf(result.getString(1))); }
-        }
+        roles.addAll(Sql.list(c, "SELECT role_name FROM user_roles WHERE user_id=?", r -> Role.valueOf(r.getString(1)), userId));
         return Set.copyOf(roles);
     }
 
-    public void replaceRoles(Connection connection, long id, Set<Role> roles) throws SQLException {
-        try (var statement = connection.prepareStatement("DELETE FROM user_roles WHERE user_id=?")) {
-            statement.setLong(1, id); statement.executeUpdate();
-        }
-        try (var statement = connection.prepareStatement("INSERT INTO user_roles(user_id,role_name) VALUES (?,?)")) {
-            for (Role role : roles) {
-                statement.setLong(1, id); statement.setString(2, role.name()); statement.addBatch();
-            }
-            statement.executeBatch();
-        }
+    public void replaceRoles(Connection c, long id, Set<Role> roles) throws SQLException {
+        Sql.update(c, "DELETE FROM user_roles WHERE user_id=?", id);
+        for (Role role : roles) Sql.update(c, "INSERT INTO user_roles(user_id, role_name) VALUES (?, ?)", id, role);
     }
 
-    public void incrementSecurityVersion(Connection connection, long id) throws SQLException {
-        try (var statement = connection.prepareStatement("UPDATE users SET security_version=security_version+1 WHERE id=?")) {
-            statement.setLong(1, id); statement.executeUpdate();
-        }
+    public void incrementSecurityVersion(Connection c, long id) throws SQLException {
+        Sql.update(c, "UPDATE users SET security_version=security_version+1 WHERE id=?", id);
     }
 
-    public void setActive(Connection connection, long id, boolean active) throws SQLException {
-        try (var statement = connection.prepareStatement("UPDATE users SET active=?,security_version=security_version+1 WHERE id=?")) {
-            statement.setInt(1, active ? 1 : 0); statement.setLong(2, id); statement.executeUpdate();
-        }
+    public void setActive(Connection c, long id, boolean active) throws SQLException {
+        Sql.update(c, "UPDATE users SET active=?, security_version=security_version+1 WHERE id=?", active, id);
     }
 
-    public long activeAdministratorCount(Connection connection) throws SQLException {
-        try (var statement = connection.prepareStatement("""
-                SELECT count(*) FROM users u JOIN user_roles r ON r.user_id=u.id
-                WHERE u.active=1 AND r.role_name='ADMIN'
-                """); var result = statement.executeQuery()) {
-            result.next(); return result.getLong(1);
-        }
+    public long activeAdministratorCount(Connection c) throws SQLException {
+        return Sql.number(c, "SELECT count(*) FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.active=1 AND r.role_name='ADMIN'");
     }
 
-    public void recordLoginState(Connection connection, long id, int failures, Long lockedUntil) throws SQLException {
-        try (var statement = connection.prepareStatement("UPDATE users SET failed_attempts=?,locked_until=? WHERE id=?")) {
-            statement.setInt(1, failures);
-            if (lockedUntil == null) statement.setNull(2, Types.BIGINT); else statement.setLong(2, lockedUntil);
-            statement.setLong(3, id); statement.executeUpdate();
-        }
+    public void recordLoginState(Connection c, long id, int failures, Long lockedUntil) throws SQLException {
+        Sql.update(c, "UPDATE users SET failed_attempts=?, locked_until=? WHERE id=?", failures, lockedUntil, id);
     }
 
-    public void audit(Connection connection, Long actor, String event, Long subject, long now) throws SQLException {
-        try (var statement = connection.prepareStatement("""
-                INSERT INTO security_audit(actor_user_id,event_type,subject_user_id,occurred_at) VALUES (?,?,?,?)
-                """)) {
-            if (actor == null) statement.setNull(1, Types.BIGINT); else statement.setLong(1, actor);
-            statement.setString(2, event);
-            if (subject == null) statement.setNull(3, Types.BIGINT); else statement.setLong(3, subject);
-            statement.setLong(4, now); statement.executeUpdate();
-        }
+    public void audit(Connection c, Long actor, String event, Long subject, long now) throws SQLException {
+        Sql.update(c, "INSERT INTO security_audit(actor_user_id, event_type, subject_user_id, occurred_at) VALUES (?, ?, ?, ?)", actor, event, subject, now);
     }
 
-    public UserView view(Connection connection, Account account) throws SQLException {
-        return new UserView(account.id(), account.username(), account.active(), roles(connection, account.id()));
+    public UserView view(Connection c, Account account) throws SQLException {
+        return new UserView(account.id(), account.username(), account.active(), roles(c, account.id()));
     }
 
-    public List<UserView> list(Connection connection) throws SQLException {
-        List<Account> accounts = new ArrayList<>();
-        try (var statement = connection.prepareStatement("SELECT * FROM users ORDER BY username"); var result = statement.executeQuery()) {
-            while (result.next()) accounts.add(account(result));
-        }
-        List<UserView> users = new ArrayList<>();
-        for (Account account : accounts) users.add(view(connection, account));
+    public List<UserView> list(Connection c) throws SQLException {
+        var users = new ArrayList<UserView>();
+        for (Account account : Sql.list(c, "SELECT * FROM users ORDER BY username", SecurityRepository::account)) users.add(view(c, account));
         return List.copyOf(users);
     }
 
-    private Account account(ResultSet result) throws SQLException {
-        long locked = result.getLong("locked_until");
-        Long lockedUntil = result.wasNull() ? null : locked;
-        return new Account(result.getLong("id"), result.getString("username"), result.getString("password_hash"),
-                result.getInt("active") == 1, result.getInt("failed_attempts"), lockedUntil, result.getLong("security_version"));
+    private static Account account(ResultSet r) throws SQLException {
+        return new Account(r.getLong("id"), r.getString("username"), r.getString("password_hash"), r.getInt("active") == 1,
+                r.getInt("failed_attempts"), Sql.nullableLong(r, "locked_until"), r.getLong("security_version"));
     }
 }

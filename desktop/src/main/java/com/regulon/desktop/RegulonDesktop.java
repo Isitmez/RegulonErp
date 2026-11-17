@@ -60,6 +60,53 @@ public final class RegulonDesktop extends Application {
     private ModuleScreens modules;
     private ProductCatalog catalog;
     private final List<Button> navigation = new ArrayList<>();
+    private NavIndicator rail;
+    private CommandPalette palette;
+    private Region busyBar;
+    private javafx.animation.Timeline busySweep;
+    private int busy;
+    private boolean entranceRunning;
+    private final List<NavGroup> navGroups = new ArrayList<>();
+    private static final String[][] NAV_GROUPS = {
+            {"OVERVIEW", "Home", "Products", "Orders"},
+            {"SUPPLY CHAIN", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Warehouse Transfers"},
+            {"PRODUCTION", "Production Planning", "Cutting", "Sewing", "Quality Control", "Subcontracting", "Costing"},
+            {"DELIVERY", "Shipments", "Delivery Tracking", "Returns & Rework"},
+            {"WORKSPACE", "Reports", "Model & Collections", "Activity History", "Master Data", "Administration"}};
+
+    /** Section shown above the page title (the sidebar group the module belongs to). */
+    private static String groupOf(String name) {
+        for (String[] group : NAV_GROUPS) for (int i = 1; i < group.length; i++) if (group[i].equals(name)) return group[0];
+        return "WORKSPACE";
+    }
+
+    /** A collapsible sidebar group; its open/closed state is remembered between sessions. */
+    private static final class NavGroup {
+        private static final java.util.prefs.Preferences PREFS = java.util.prefs.Preferences.userNodeForPackage(NavGroup.class).node("nav");
+        final String name; final VBox body; final Label chevron; boolean open;
+        NavGroup(String name, VBox body, Label chevron) {
+            this.name = name; this.body = body; this.chevron = chevron;
+            open = PREFS.getBoolean(name, true);
+            body.setMinHeight(0);
+            var clip = new javafx.scene.shape.Rectangle(); clip.widthProperty().bind(body.widthProperty()); clip.heightProperty().bind(body.heightProperty());
+            body.setClip(clip);
+            if (!open) { body.setMaxHeight(0); body.setOpacity(0); chevron.setRotate(-90); }
+        }
+        void toggle() { set(!open); }
+        void set(boolean value) {
+            if (value == open) return;
+            open = value; PREFS.putBoolean(name, open);
+            double target = open ? body.prefHeight(body.getWidth()) : 0;
+            if (Motion.reduced()) { body.setMaxHeight(open ? Region.USE_COMPUTED_SIZE : 0); body.setOpacity(open ? 1 : 0); chevron.setRotate(open ? 0 : -90); return; }
+            body.setMaxHeight(body.getHeight());
+            var t = new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.millis(open ? 320 : 240),
+                    new javafx.animation.KeyValue(body.maxHeightProperty(), target, Motion.EASE_OUT),
+                    new javafx.animation.KeyValue(body.opacityProperty(), open ? 1 : 0, Motion.EASE_OUT),
+                    new javafx.animation.KeyValue(chevron.rotateProperty(), open ? 0 : -90, Motion.EASE_OUT)));
+            t.setOnFinished(e -> { if (open) body.setMaxHeight(Region.USE_COMPUTED_SIZE); });
+            t.play();
+        }
+    }
 
     public static void main(String[] args) { launch(args); }
 
@@ -80,6 +127,13 @@ public final class RegulonDesktop extends Application {
         root = new StackPane();
         var scene = new Scene(root, 1440, 900);
         scene.getStylesheets().add(getClass().getResource("regulon.css").toExternalForm());
+        Theme.install();
+        scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.K && e.isShortcutDown() && palette != null && session != null) {
+                if (palette.isOpen()) palette.close(); else palette.open();
+                e.consume();
+            }
+        });
         stage.setScene(scene);
         login();
         stage.show();
@@ -87,6 +141,9 @@ public final class RegulonDesktop extends Application {
 
     private void login() {
         viewVersion++;
+        palette = null; rail = null; busyBar = null; busy = 0;
+        if (busySweep != null) { busySweep.stop(); busySweep = null; }
+        if (stage.getScene() != null) Theme.workspace(stage.getScene(), false);
         var title = label("Welcome back", "login-title");
         var subtitle = label("Sign in to continue to your workspace.", "muted");
         var modes = new ToggleGroup();
@@ -184,35 +241,97 @@ public final class RegulonDesktop extends Application {
         var nav = new VBox(10); nav.getStyleClass().add("sidebar"); nav.setPrefWidth(256); nav.setMinWidth(256);
         var logo = new HBox(10, Icons.brand(34), new VBox(2, label("REGULON", "logo"), label("Your production workspace", "logo-caption"))); logo.setAlignment(Pos.CENTER_LEFT);
         VBox.setMargin(logo, new Insets(2, 0, 10, 0));
-        nav.getChildren().addAll(logo, label("OVERVIEW", "nav-caption"));
-        var items = new VBox(1); navigation.clear();
-        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration")) {
-            if (name.equals("Administration") && !permissions.contains(Permission.MANAGE_USERS)) continue;
-            if (name.equals("Production Planning")) items.getChildren().add(label("PRODUCTION OPERATIONS", "nav-group"));
-            if (name.equals("Reports")) items.getChildren().add(label("WORKSPACE", "nav-group"));
-            var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(10);
-            item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; default -> "nav-" + ModuleScreens.key(name); });
-            items.getChildren().add(item); navigation.add(item);
+        nav.getChildren().add(logo);
+        var items = new VBox(4); navigation.clear(); navGroups.clear();
+        for (String[] group : NAV_GROUPS) {
+            var body = new VBox(2);
+            for (int i = 1; i < group.length; i++) {
+                String name = group[i];
+                if (name.equals("Administration") && !permissions.contains(Permission.MANAGE_USERS)) continue;
+                var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(11);
+                item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; default -> "nav-" + ModuleScreens.key(name); });
+                body.getChildren().add(item); navigation.add(item);
+            }
+            var section = new VBox(2);
+            if (group[0].equals("OVERVIEW")) section.getChildren().addAll(label("OVERVIEW", "nav-group"), body);
+            else {
+                var chevron = label("⌄", "nav-chevron");
+                var space = new Region(); HBox.setHgrow(space, Priority.ALWAYS);
+                var head = new HBox(6, label(group[0], "nav-group-label"), space, chevron); head.setAlignment(Pos.CENTER_LEFT);
+                var toggle = new Button(); toggle.setGraphic(head); toggle.getStyleClass().add("nav-group-toggle"); toggle.setMaxWidth(Double.MAX_VALUE);
+                head.prefWidthProperty().bind(toggle.widthProperty().subtract(24));
+                var navGroup = new NavGroup(group[0], body, chevron);
+                toggle.setOnAction(e -> navGroup.toggle());
+                section.getChildren().addAll(toggle, body);
+                navGroups.add(navGroup);
+            }
+            items.getChildren().add(section);
         }
-        var navScroll = new ScrollPane(items); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
-        nav.getChildren().addAll(navScroll, new Separator(), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption"),
-                button("Sign out", "nav-button", this::logout));
+        rail = new NavIndicator(items);
+        var navScroll = new ScrollPane(rail); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
+        var signOut = button("Sign out", "nav-button", this::logout); signOut.setGraphic(Icons.of("Sign out")); signOut.setGraphicTextGap(11); signOut.setMaxWidth(Double.MAX_VALUE);
+        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
+        nav.getChildren().addAll(navScroll, new Separator(), workspaceTag, signOut);
         shell.setLeft(nav);
-        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module…"); jump.setPrefWidth(240);
-        jump.getItems().setAll(navigation.stream().map(Button::getText).toList());
-        jump.setOnAction(event -> { if (jump.getValue() != null) navigate(jump.getValue()); });
+        // Top bar: greeting, command palette trigger (Ctrl+K), theme switch and account.
+        var istanbul = java.time.ZoneId.of("Europe/Istanbul");
+        int hour = java.time.LocalTime.now(istanbul).getHour();
+        var greeting = label((hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening") + ", " + username, "topbar-greeting");
+        var today = label(java.time.LocalDate.now(istanbul).format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", java.util.Locale.ENGLISH)), "topbar-title");
+        var hello = new VBox(1, greeting, today);
+        var searchIcon = Icons.search(); searchIcon.getStyleClass().add("command-icon");
+        var commandText = label("Search or jump to…", "command-text"); var commandSpace = new Region(); HBox.setHgrow(commandSpace, Priority.ALWAYS);
+        var command = new HBox(10, searchIcon, commandText, commandSpace, label("Ctrl K", "kbd")); command.setAlignment(Pos.CENTER_LEFT);
+        var jump = new Button(); jump.setGraphic(command); jump.getStyleClass().add("command-trigger"); jump.setPrefWidth(320); jump.setId("command-palette");
+        jump.setOnAction(e -> palette.open()); Motion.pressable(jump);
+        command.prefWidthProperty().bind(jump.widthProperty().subtract(30));
+        var themeIcon = new StackPane(Icons.of(Theme.dark() ? "Sun" : "Moon"));
+        var theme = new Button(); theme.setGraphic(themeIcon); theme.getStyleClass().add("icon-button"); theme.setTooltip(new Tooltip("Switch light / dark theme")); theme.setId("theme-toggle");
+        Runnable switchTheme = () -> Motion.crossfade(root, () -> { Theme.toggle(stage.getScene()); themeIcon.getChildren().setAll(Icons.of(Theme.dark() ? "Sun" : "Moon")); spin(themeIcon); });
+        theme.setOnAction(e -> switchTheme.run()); Motion.pressable(theme);
         var topSpace = new Region(); HBox.setHgrow(topSpace, Priority.ALWAYS);
-        var account = new HBox(9, label(username.substring(0, 1).toUpperCase(java.util.Locale.ROOT), "avatar"), label(username, "topbar-user")); account.setAlignment(Pos.CENTER_LEFT);
-        var topbar = new HBox(18, label("Your digital production workspace", "topbar-title"), topSpace, jump, account);
-        topbar.setAlignment(Pos.CENTER_LEFT); topbar.getStyleClass().add("topbar"); var workArea = new BorderPane(); workArea.setTop(topbar); var frame = new BorderPane(); frame.setLeft(nav); frame.setCenter(workArea); shell = workArea;
-        message = label("", "error"); message.setWrapText(true); message.setPadding(new Insets(8, 28, 12, 28));
+        var avatar = label(username.substring(0, 1).toUpperCase(java.util.Locale.ROOT), "avatar");
+        var account = new HBox(10, avatar, new VBox(0, label(username, "topbar-user"), label(demo ? "Demo administrator" : "Signed in", "topbar-role"))); account.setAlignment(Pos.CENTER_LEFT); account.getStyleClass().add("account-chip");
+        var topbar = new HBox(14, hello, topSpace, jump, theme, account);
+        topbar.setAlignment(Pos.CENTER_LEFT); topbar.getStyleClass().add("topbar");
+        busyBar = new Region(); busyBar.getStyleClass().add("busy-bar"); busyBar.setManaged(false); busyBar.setOpacity(0); busyBar.setMouseTransparent(true);
+        var topHolder = new StackPane(topbar, busyBar); topHolder.setAlignment(Pos.BOTTOM_LEFT);
+        var bar = busyBar;
+        // Clip horizontally: the sweeping bar would otherwise stretch the work area's bounds over the sidebar and
+        // swallow clicks meant for the navigation (vertical slack keeps the bar's glow visible).
+        var topClip = new javafx.scene.shape.Rectangle(); topHolder.setClip(topClip);
+        topHolder.layoutBoundsProperty().addListener((o, a, b) -> {
+            bar.resizeRelocate(0, b.getHeight() - 2.5, b.getWidth() * .32, 2.5);
+            topClip.setY(-20); topClip.setWidth(b.getWidth()); topClip.setHeight(b.getHeight() + 40);
+        });
+        var workArea = new BorderPane(); workArea.setTop(topHolder); var frame = new BorderPane(); frame.setLeft(nav); frame.setCenter(workArea); shell = workArea;
+        var commands = new ArrayList<CommandPalette.Entry>();
+        for (var b : navigation) commands.add(new CommandPalette.Entry(b.getText(), "Go to module", b.getText(), () -> navigate(b.getText())));
+        if (can(Permission.MANAGE_ORDERS)) commands.add(new CommandPalette.Entry("New order", "Create a customer order", "Orders", () -> { navigate("Orders"); modules.createOrder(); }));
+        if (can(Permission.MANAGE_PRODUCTS)) commands.add(new CommandPalette.Entry("New product", "Add a product with a photo", "Products", () -> catalog.editor(null)));
+        commands.add(new CommandPalette.Entry("Toggle dark mode", "Switch between light and dark appearance", "Moon", () -> {
+            var later = new PauseTransition(Duration.millis(200)); later.setOnFinished(e -> switchTheme.run()); later.play(); }));
+        commands.add(new CommandPalette.Entry("Sign out", "End this session", "Sign out", this::logout));
+        palette = new CommandPalette(root, frame, commands);
+        Theme.workspace(stage.getScene(), true);
+        message = label("", "error"); message.setWrapText(true); message.getStyleClass().add("error-banner"); message.setMaxWidth(Double.MAX_VALUE);
+        BorderPane.setMargin(message, new Insets(0, 28, 16, 28));
         message.managedProperty().bind(message.textProperty().isNotEmpty()); message.visibleProperty().bind(message.managedProperty());
+        var banner = message;
+        message.textProperty().addListener((o, a, text) -> {
+            if (text == null || text.isEmpty() || Motion.reduced()) return;
+            banner.setOpacity(0); banner.setTranslateY(12);
+            new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.millis(320),
+                    new javafx.animation.KeyValue(banner.opacityProperty(), 1, Motion.EASE_OUT), new javafx.animation.KeyValue(banner.translateYProperty(), 0, Motion.EASE_OUT))).play();
+        });
         shell.setBottom(message);
         // With the entrance, the shell fades in ON TOP of the sign-in backdrop (blobs) and the backdrop is removed
         // afterwards, so the loading screen hands over without a blank frame in between.
         if (entrance) { frame.setOpacity(0); root.getChildren().add(frame); }
         else root.getChildren().setAll(frame);
+        entranceRunning = entrance;
         navigate("Home");
+        entranceRunning = false;
         if (entrance) {
             var fade = new FadeTransition(Duration.millis(240), frame);
             fade.setToValue(1); fade.setInterpolator(Interpolator.EASE_OUT);
@@ -224,8 +343,7 @@ public final class RegulonDesktop extends Application {
 
     void navigate(String name) {
         section = name; viewVersion++; message.setText("");
-        navigation.stream()
-                .forEach(b -> { b.getStyleClass().remove("nav-active"); if (b.getText().equals(name)) b.getStyleClass().add("nav-active"); });
+        markActive(name);
         switch (name) {
             case "Activity History" -> new ActivityScreens(this).show();
             case "Reports" -> new ReportCenter(this).show();
@@ -243,72 +361,76 @@ public final class RegulonDesktop extends Application {
         }
     }
 
+    private void markActive(String name) {
+        Button active = null;
+        for (var b : navigation) { b.getStyleClass().remove("nav-active"); if (b.getText().equals(name)) { b.getStyleClass().add("nav-active"); active = b; } }
+        for (var group : navGroups) if (active != null && active.getParent() == group.body) group.set(true);
+        if (rail != null) rail.select(active);
+    }
+
+    private static void spin(Node node) {
+        if (Motion.reduced()) return;
+        node.setRotate(-90); node.setScaleX(.6); node.setScaleY(.6);
+        new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.millis(520),
+                new javafx.animation.KeyValue(node.rotateProperty(), 0, Motion.SPRING),
+                new javafx.animation.KeyValue(node.scaleXProperty(), 1, Motion.SPRING), new javafx.animation.KeyValue(node.scaleYProperty(), 1, Motion.SPRING))).play();
+    }
+
+    /**
+     * Blocks mouse and keyboard input while a service call runs. Done with an event filter instead of
+     * disabling the root: toggling :disabled re-styled the whole scene twice per call (dropped frames) and dimmed the UI.
+     */
+    private int locks;
+    private final javafx.event.EventHandler<javafx.scene.input.InputEvent> inputBlocker = e -> {
+        if (!(e instanceof javafx.scene.input.MouseEvent m) || m.getEventType() != javafx.scene.input.MouseEvent.MOUSE_MOVED) e.consume();
+    };
+    private void lock(boolean on) {
+        int before = locks;
+        locks = Math.max(0, locks + (on ? 1 : -1));
+        if (before == 0 && locks > 0) root.addEventFilter(javafx.scene.input.InputEvent.ANY, inputBlocker);
+        else if (before > 0 && locks == 0) root.removeEventFilter(javafx.scene.input.InputEvent.ANY, inputBlocker);
+    }
+
+    /** Thin indeterminate bar under the top bar while background work runs longer than a moment. */
+    private void busy(boolean on) {
+        busy = Math.max(0, busy + (on ? 1 : -1));
+        if (busyBar == null || Motion.reduced()) return;
+        if (busy > 0 && busySweep == null) {
+            if (!(busyBar.getParent() instanceof Region host)) return;
+            double w = host.getWidth();
+            busySweep = new javafx.animation.Timeline(
+                    new javafx.animation.KeyFrame(Duration.ZERO, new javafx.animation.KeyValue(busyBar.translateXProperty(), -w * .32)),
+                    new javafx.animation.KeyFrame(Duration.millis(1100), new javafx.animation.KeyValue(busyBar.translateXProperty(), w, Interpolator.EASE_BOTH)));
+            busySweep.setCycleCount(javafx.animation.Animation.INDEFINITE);
+            busySweep.play();
+            var fade = new FadeTransition(Duration.millis(200), busyBar); fade.setDelay(Duration.millis(160)); fade.setToValue(1); fade.play();
+            busyBar.getProperties().put("fade", fade);
+        } else if (busy == 0 && busySweep != null) {
+            var sweep = busySweep; busySweep = null;
+            if (busyBar.getProperties().remove("fade") instanceof FadeTransition f) f.stop();
+            var fade = new FadeTransition(Duration.millis(220), busyBar); fade.setToValue(0); var bar = busyBar; fade.setOnFinished(e -> { sweep.stop(); bar.setTranslateX(0); }); fade.play();
+        }
+    }
+
+    /** Adds buttons to the right side of the page header created by {@link #page}. */
+    void headerActions(VBox content, Node... actions) {
+        if (content.getChildren().getFirst() instanceof HBox header) header.getChildren().addAll(actions);
+    }
+
     VBox page(String title, String description) {
-        var heading = new VBox(5, label("REGULON / " + section.toUpperCase(java.util.Locale.forLanguageTag("en-US")), "eyebrow"),
-                label(title, "page-title"), label(description, "muted"));
+        var heading = new VBox(4, label(groupOf(section), "eyebrow"), label(title, "page-title"), label(description, "page-subtitle"));
         var spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        var badge = label(demo ? "Demo workspace" : "Local workspace", "badge");
-        badge.setTooltip(new Tooltip(config.file().toString()));
-        var header = new HBox(16, heading, spacer, badge, button("Refresh", "secondary", () -> navigate(section))); header.setAlignment(Pos.TOP_LEFT);
+        var refresh = button("", "icon-button", () -> navigate(section)); refresh.setGraphic(Icons.of("Refresh")); refresh.setTooltip(new Tooltip("Refresh this page")); refresh.getStyleClass().add("refresh-button");
+        var header = new HBox(10, heading, spacer, refresh); header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("page-header");
-        var content = new VBox(20, header); content.setPadding(new Insets(26, 30, 30, 30));
+        var content = new VBox(20, header); content.setPadding(new Insets(28, 32, 32, 32));
         var scroll = new ScrollPane(content); scroll.setFitToWidth(true); scroll.getStyleClass().add("workspace");
         shell.setCenter(scroll);
+        if (!entranceRunning) ShellEntrance.page(shell);
         return content;
     }
 
-    private void dashboard() {
-        var content = page("Operations center", "Track orders, manage production and move work forward.");
-        run(() -> queries.workspace(session), data -> {
-            var counts = new HBox(12, workspaceCount("Products", data.products(), "Products"), workspaceCount("Open orders", data.activeOrders(), "Orders"),
-                    workspaceCount("Production order", data.productions(), "Production Planning"), workspaceCount("Warehouse", data.warehouses(), "Inventory & Warehouses"));
-            counts.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
-            var recent = orderTable(); recent.setId("dashboard-orders"); recent.setPrefHeight(300); recent.setMinHeight(180);
-            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers…"); HBox.setHgrow(search, Priority.ALWAYS);
-            var activeOnly = new ToggleButton("Open orders only"); activeOnly.setId("dashboard-active");
-            var inspector = new VBox(12); inspector.getStyleClass().add("order-inspector");
-            var open = button("Open order details  →", "secondary", () -> orderDetail(recent.getSelectionModel().getSelectedItem().order().id()));
-            open.disableProperty().bind(recent.getSelectionModel().selectedItemProperty().isNull());
-            open.setMaxWidth(Double.MAX_VALUE);
-            recent.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
-                inspector.getChildren().setAll(label("SELECTED ORDER", "eyebrow"));
-                if (row == null) inspector.getChildren().add(note("Select an order from the list."));
-                else {
-                    var customer = label(row.customer(), "inspector-value"); customer.setWrapText(true);
-                    inspector.getChildren().addAll(label(row.order().orderNumber(), "inspector-title"), customer, label(Display.status(row.order().status()), "status-chip"));
-                }
-                inspector.getChildren().add(open);
-            });
-            Runnable filter = () -> {
-                var locale = java.util.Locale.forLanguageTag("en-US"); String term = search.getText().strip().toLowerCase(locale);
-                recent.getItems().setAll(data.orders().stream().filter(r -> !activeOnly.isSelected() || (r.order().status() != OrderStatus.CANCELLED && r.order().status() != OrderStatus.FULFILLED))
-                        .filter(r -> (r.order().orderNumber() + " " + r.customer()).toLowerCase(locale).contains(term))
-                        .sorted(java.util.Comparator.comparingLong((DesktopQueries.OrderRow r) -> r.order().id()).reversed()).toList());
-                if (!recent.getItems().isEmpty()) recent.getSelectionModel().selectFirst();
-                else inspector.getChildren().setAll(label("SELECTED ORDER", "eyebrow"), note("No orders match your search."), open);
-            };
-            search.textProperty().addListener((o,a,b) -> filter.run()); activeOnly.selectedProperty().addListener((o,a,b) -> filter.run());
-            recent.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && !recent.getSelectionModel().isEmpty()) open.fire(); });
-            var orderPanel = panel("Recent orders", recent); orderPanel.setMinWidth(0); HBox.setHgrow(orderPanel, Priority.ALWAYS);
-            var newProduct = button("+ New product", "primary", () -> catalog.editor(null)); newProduct.setVisible(can(Permission.MANAGE_PRODUCTS)); newProduct.setManaged(newProduct.isVisible());
-            var newOrder = button("+ New order", "primary", modules::createOrder); newOrder.setVisible(can(Permission.MANAGE_ORDERS)); newOrder.setManaged(newOrder.isVisible());
-            var toolbar = new HBox(10, search, activeOnly, newProduct, newOrder); toolbar.getStyleClass().add("operation-toolbar");
-            var queue = panel("Order status"); queue.setSpacing(5);
-            for (var status : List.of(OrderStatus.DRAFT, OrderStatus.CONFIRMED, OrderStatus.IN_PRODUCTION, OrderStatus.PARTIALLY_FULFILLED, OrderStatus.FULFILLED)) {
-                long total = data.orders().stream().filter(r -> r.order().status() == status).count();
-                var space = new Region(); HBox.setHgrow(space, Priority.ALWAYS);
-                var row = new HBox(8, label(Display.status(status), "product-caption"), space, label(Display.number(total), "queue-count")); row.getStyleClass().add("queue-row"); queue.getChildren().add(row);
-            }
-            var side = new VBox(14, inspector, queue); side.setMinWidth(225); side.setPrefWidth(265);
-            var flow = new HBox(12);
-            for (var step : new String[][] {{"01", "Material Requirements", "Calculate requirements"}, {"02", "Production Planning", "Open production orders"}, {"03", "Quality Control", "Record inspection results"}, {"04", "Shipments", "Track shipments"}}) {
-                var copy = new VBox(6, label(step[0] + " / " + step[1], "workflow-title"), label(step[2], "workflow-copy"));
-                var action = button("", "workflow-launcher", () -> navigate(step[1])); action.setGraphic(copy); action.setMaxWidth(Double.MAX_VALUE); action.setMinWidth(0); HBox.setHgrow(action, Priority.ALWAYS); flow.getChildren().add(action);
-            }
-            content.getChildren().addAll(counts, toolbar, new HBox(16, orderPanel, side), flow); filter.run();
-            content.getChildren().add(new FulfillmentScreens(this).dashboard());
-        });
-    }
+    private void dashboard() { new Dashboard(this).show(); }
 
     private HBox metrics(DesktopQueries.OrderDetail detail) {
         var row = new HBox(14, metric("Ordered", detail.ordered()), metric("Quality approved", detail.approved()), metric("Shipped", detail.shipped()), metric("Remaining", detail.remaining()));
@@ -350,7 +472,7 @@ public final class RegulonDesktop extends Application {
 
     void orderDetail(long id) {
         section = "Orders";
-        navigation.forEach(b -> { b.getStyleClass().remove("nav-active"); if (b.getText().equals(section)) b.getStyleClass().add("nav-active"); });
+        markActive(section);
         viewVersion++;
         var content = page("Order Details", "Review order lines, costs and shipments in one place.");
         content.getChildren().add(button("← Back to orders", "secondary", () -> navigate("Orders")));
@@ -452,20 +574,21 @@ public final class RegulonDesktop extends Application {
         long version = viewVersion;
         message.getStyleClass().setAll("label", "error");
         message.setText("");
-        if (lockRoot) root.setDisable(true);
+        boolean locked = lockRoot; if (locked) lock(true);
         stage.getScene().setCursor(javafx.scene.Cursor.WAIT);
+        busy(true);
         worker.submit(() -> {
             try {
                 T value = work.call();
                 Platform.runLater(() -> {
                     if (closing) return;
-                    root.setDisable(false); stage.getScene().setCursor(javafx.scene.Cursor.DEFAULT);
+                    if (locked) lock(false); stage.getScene().setCursor(javafx.scene.Cursor.DEFAULT); busy(false);
                     if (version == viewVersion) success.accept(value);
                 });
             } catch (Exception failure) {
                 Platform.runLater(() -> {
                     if (closing) return;
-                    root.setDisable(false); stage.getScene().setCursor(javafx.scene.Cursor.DEFAULT);
+                    if (locked) lock(false); stage.getScene().setCursor(javafx.scene.Cursor.DEFAULT); busy(false);
                     if (version != viewVersion) return;
                     if (failure instanceof RegulonException known && known.code() == ErrorCode.AUTHENTICATION && session != null) {
                         session = null; backend = null; queries = null; login();
@@ -489,7 +612,7 @@ public final class RegulonDesktop extends Application {
         return worker.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS);
     }
 
-    private TableView<DesktopQueries.OrderRow> orderTable() {
+    TableView<DesktopQueries.OrderRow> orderTable() {
         var status = new TableColumn<DesktopQueries.OrderRow, OrderStatus>("Status"); status.setMinWidth(155); status.setSortable(false);
         status.setCellValueFactory(row -> new javafx.beans.property.ReadOnlyObjectWrapper<>(row.getValue().order().status()));
         status.setCellFactory(ignored -> new TableCell<>() {
@@ -528,19 +651,8 @@ public final class RegulonDesktop extends Application {
     static Label label(String text, String style) { var label = new Label(text); label.getStyleClass().add(style); return label; }
     static Label note(String text) { var label = label(text, "note"); label.setWrapText(true); label.setMaxWidth(Double.MAX_VALUE); return label; }
     static VBox field(String title, Node input) { return new VBox(7, label(title, "field-label"), input); }
-    private VBox workspaceCount(String title, long value, String destination) {
-        var number = label(Display.number(value), "workspace-count");
-        var icon = Icons.of(destination); icon.getStyleClass().add("stat-icon"); icon.setMinSize(34, 34); icon.setPrefSize(34, 34); icon.setMaxSize(34, 34);
-        var spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
-        var header = new HBox(10, icon, spacer, label("↗", "stat-arrow")); header.setAlignment(Pos.CENTER_LEFT);
-        var valueRow = new HBox(12, number, label(title, "stat-caption")); valueRow.setAlignment(Pos.CENTER_LEFT);
-        var box = new VBox(8, header, valueRow); box.getStyleClass().addAll("workspace-stat", switch (destination) { case "Products" -> "stat-lilac"; case "Orders" -> "stat-peach"; case "Production Planning" -> "stat-mint"; default -> "stat-blue"; }); box.setMaxWidth(Double.MAX_VALUE);
-        box.setOnMouseClicked(event -> navigate(destination)); box.setFocusTraversable(true);
-        box.setOnKeyPressed(event -> { if (event.getCode() == javafx.scene.input.KeyCode.ENTER || event.getCode() == javafx.scene.input.KeyCode.SPACE) { navigate(destination); event.consume(); } });
-        box.setAccessibleText(title + ": " + Display.number(value) + ". " + destination + " - open module."); return box;
-    }
     static Button button(String text, String style, Runnable action) {
-        var button = new Button(text); button.getStyleClass().add(style); button.setOnAction(e -> {
+        var button = new Button(text); button.getStyleClass().add(style); if (!style.equals("nav-button")) Motion.pressable(button); button.setOnAction(e -> {
             try { action.run(); } catch (RuntimeException invalid) {
                 var alert = new Alert(Alert.AlertType.WARNING, "Check the fields and selections. Do not use thousands separators.", ButtonType.OK);
                 alert.setHeaderText("Unable to complete the request"); alert.showAndWait();
@@ -555,7 +667,9 @@ public final class RegulonDesktop extends Application {
         var icon = Icons.of(iconName); icon.getStyleClass().add("metric-icon");
         var spacer = new Region(); HBox.setHgrow(spacer, Priority.ALWAYS);
         var heading = new HBox(8, label(title, "muted"), spacer, icon); heading.setAlignment(Pos.CENTER_LEFT);
-        var box = new VBox(12, heading, label(Display.number(value) + " units", "metric-value"));
+        var valueLabel = label(Display.number(value) + " units", "metric-value");
+        Motion.countUp(valueLabel, value, v -> Display.number(v) + " units");
+        var box = new VBox(12, heading, valueLabel); Motion.hoverLift(box);
         if (title.equals("Remaining")) box.getStyleClass().add("metric-pending");
         box.getStyleClass().add("metric"); box.setMaxWidth(Double.MAX_VALUE); return box;
     }
@@ -573,7 +687,7 @@ public final class RegulonDesktop extends Application {
     @SafeVarargs static <T> TableView<T> table(List<T> items, TableColumn<T, String>... columns) {
         var table = new TableView<T>(FXCollections.observableArrayList(items)); table.getColumns().addAll(columns);
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setPlaceholder(label("No records yet.", "muted"));
+        table.setPlaceholder(Dashboard.empty("Reports", "No records yet", "Records appear here as soon as they are created."));
         table.setFixedCellSize(47);
         table.setPrefHeight(52 + 47 * Math.max(2, Math.min(6, items.size())));
         table.itemsProperty().addListener((obs, old, rows) -> table.setPrefHeight(52 + 47 * Math.max(2, Math.min(6, rows.size()))));
@@ -582,9 +696,12 @@ public final class RegulonDesktop extends Application {
     }
 
     Backend backend() { return backend; }
+    DesktopQueries queries() { return queries; }
+    ProductCatalog catalog() { return catalog; }
+    ModuleScreens modules() { return modules; }
     Session session() { return session; }
     Stage window() { return stage; }
     ProductImages images() { return images; }
     boolean can(Permission permission) { return permissions.contains(permission); }
-    void showNotice(String text) { message.getStyleClass().setAll("label", "notice"); message.setText(text); }
+    void showNotice(String text) { message.setText(""); Toast.show(root, text); }
 }

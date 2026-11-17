@@ -1,5 +1,6 @@
 package com.regulon.shipment.application;
 
+import com.regulon.activity.persistence.ActivityRepository;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.TransactionManager;
@@ -50,7 +51,7 @@ public final class ShipmentService {
             FinishedStock stock=stock(connection,stockId); belongsToOrder(stock,shipment.orderId());
             if(quantity>stock.availableQuantity()) rule("Shipment item exceeds available quality-approved stock");
             long itemId=shipments.insertItem(connection,shipmentId,stockId,quantity);
-            com.regulon.activity.persistence.ActivityRepository.record(connection,actor,"Shipments","ITEM_ADDED",shipment.shipmentNumber(),"Item #"+itemId+"; approved stock #"+stockId+"; quantity "+quantity);
+            ActivityRepository.record(connection,actor,"Shipments","ITEM_ADDED",shipment.shipmentNumber(),"Item #"+itemId+"; approved stock #"+stockId+"; quantity "+quantity);
             return item(shipment(connection,shipmentId),itemId);
         });
     }
@@ -65,7 +66,7 @@ public final class ShipmentService {
             belongsToOrder(stock,shipment.orderId());
             if(quantity>stock.availableQuantity()) rule("Shipment item exceeds available quality-approved stock");
             shipments.updateItem(connection,itemId,quantity);
-            com.regulon.activity.persistence.ActivityRepository.record(connection,actor,"Shipments","ITEM_UPDATED",shipment.shipmentNumber(),"Item #"+itemId+"; quantity "+old.quantity()+" -> "+quantity); return item(shipment(connection,shipmentId),itemId);
+            ActivityRepository.record(connection,actor,"Shipments","ITEM_UPDATED",shipment.shipmentNumber(),"Item #"+itemId+"; quantity "+old.quantity()+" -> "+quantity); return item(shipment(connection,shipmentId),itemId);
         });
     }
 
@@ -75,7 +76,7 @@ public final class ShipmentService {
             long actor=authorization.require(connection,session,Permission.MANAGE_SHIPMENTS);
             Shipment shipment=shipment(connection,shipmentId); draft(shipment); item(shipment,itemId);
             shipments.removeItem(connection,itemId);
-            com.regulon.activity.persistence.ActivityRepository.record(connection,actor,"Shipments","ITEM_REMOVED",shipment.shipmentNumber(),"Item #"+itemId); return shipment(connection,shipmentId);
+            ActivityRepository.record(connection,actor,"Shipments","ITEM_REMOVED",shipment.shipmentNumber(),"Item #"+itemId); return shipment(connection,shipmentId);
         });
     }
 
@@ -127,7 +128,7 @@ public final class ShipmentService {
             long actor=authorization.require(connection,session,Permission.MANAGE_SHIPMENTS);
             Shipment shipment=shipment(connection,shipmentId); draft(shipment);
             shipments.cancel(connection,shipmentId);
-            com.regulon.activity.persistence.ActivityRepository.record(connection,actor,"Shipments","CANCELLED",shipment.shipmentNumber(),"Shipment #"+shipmentId); return shipment(connection,shipmentId);
+            ActivityRepository.record(connection,actor,"Shipments","CANCELLED",shipment.shipmentNumber(),"Shipment #"+shipmentId); return shipment(connection,shipmentId);
         });
     }
 

@@ -24,14 +24,23 @@ public final class DesktopQueries {
     public DesktopQueries(Backend backend) { this.backend = Objects.requireNonNull(backend); }
 
     public record OrderRow(CustomerOrder order, String customer) { }
-    public record Workspace(List<OrderRow> orders, long products, long activeOrders, long productions, long warehouses) { }
+    public record Workspace(List<OrderRow> orders, long products, long activeOrders, long productions, long warehouses,
+                            List<ProductionOverview> overviews, List<com.regulon.activity.domain.ActivityEvent> activity) {
+        public Workspace { overviews = List.copyOf(overviews); activity = List.copyOf(activity); }
+    }
     public Workspace workspace(Session session) {
         var orders = new ArrayList<OrderRow>();
         for (var order : all((l, o) -> backend.orders().search(session, null, null, null, l, o)))
             orders.add(new OrderRow(order, backend.customers().get(session, order.customerId()).name()));
         long active = orders.stream().filter(r -> r.order().status() != OrderStatus.CANCELLED && r.order().status() != OrderStatus.FULFILLED).count();
+        var productionOrders = all((l, o) -> backend.production().list(session, l, o));
+        var overviews = new ArrayList<ProductionOverview>();
+        for (var production : productionOrders) overviews.add(backend.reports().productionOverview(session, production.id()));
+        List<com.regulon.activity.domain.ActivityEvent> activity;
+        try { activity = backend.history().list(session, null, null, 8, 0); }
+        catch (RuntimeException notPermitted) { activity = List.of(); } // the feed is optional for roles without history access
         return new Workspace(List.copyOf(orders), all((l, o) -> backend.products().list(session, l, o)).size(), active,
-                all((l, o) -> backend.production().list(session, l, o)).size(), all((l, o) -> backend.warehouses().list(session, l, o)).size());
+                productionOrders.size(), all((l, o) -> backend.warehouses().list(session, l, o)).size(), overviews, activity);
     }
     public record LineRow(OrderFulfillmentLine line, long productId, String productCode, String product, String variant) { }
     public record OrderDetail(OrderRow row, List<LineRow> lines, OrderCostSummary costs,
