@@ -53,8 +53,8 @@ final class ShellEntrance {
     private static final double NAV_START_MS = 80, NAV_STEP_MS = 20, NAV_LAST_START_MS = 400, NAV_MS = 300, NAV_DX = -8;
     private static final double TOPBAR_START_MS = 60, TOPBAR_MS = 360, TOPBAR_DY = -10;
     // Page content
-    private static final double CONTENT_START_MS = 140, CONTENT_MS = 420, CONTENT_DY = 14;
-    private static final double BLOCK_STEP_MS = 55, CARD_STEP_MS = 40, MAX_WAIT_MS = 520;
+    private double CONTENT_START_MS = 140, CONTENT_MS = 420, CONTENT_DY = 14;
+    private double BLOCK_STEP_MS = 55, CARD_STEP_MS = 40, MAX_WAIT_MS = 520;
     /** Children reaching the page later than this after play() appear without animation. */
     private static final Duration WINDOW = Duration.millis(2500);
 
@@ -69,7 +69,7 @@ final class ShellEntrance {
     private final Map<Node, StyleOrigin[]> origins = new IdentityHashMap<>();
 
     private long t0 = -1;                 // nanoTime of the first flush
-    private double nextSlot = CONTENT_START_MS;
+    private double nextSlot;
     private Node pageHolder;              // workArea center that holds the animated page
     private Pane page;                    // page container whose children are being watched
     private boolean listening;
@@ -93,12 +93,25 @@ final class ShellEntrance {
         new ShellEntrance(sidebar, topbar, workArea).start();
     }
 
+    /**
+     * Page-to-page transition: only the page content of {@code workArea}'s current center staggers in, with a
+     * snappier timing than the sign-in entrance. Call right after the new page was set as the center.
+     */
+    static void page(BorderPane workArea) {
+        if (skipIntro()) return;
+        var entrance = new ShellEntrance(null, null, workArea);
+        entrance.CONTENT_START_MS = 0; entrance.CONTENT_MS = 380; entrance.CONTENT_DY = 18;
+        entrance.BLOCK_STEP_MS = 45; entrance.CARD_STEP_MS = 35; entrance.MAX_WAIT_MS = 360;
+        entrance.start();
+    }
+
     private static boolean skipIntro() {
         String env = System.getenv().getOrDefault("REGULON_SKIP_INTRO", "").strip();
         return Boolean.getBoolean("regulon.skipIntro") || env.equals("1") || env.equalsIgnoreCase("true");
     }
 
     private void start() {
+        nextSlot = CONTENT_START_MS;
         prepareFrame();
         if (workArea != null) {
             listening = true;
@@ -137,7 +150,10 @@ final class ShellEntrance {
         if (!(sidebar instanceof Pane pane)) return items;
         for (Node child : pane.getChildren()) {
             if (!child.isVisible()) continue;
-            if (child instanceof ScrollPane scroll && scroll.getContent() instanceof Pane list) {
+            if (child instanceof ScrollPane scroll && scroll.getContent() instanceof NavIndicator rail) {
+                items.add(rail.pill());
+                for (Node entry : rail.items().getChildren()) if (entry.isVisible()) items.add(entry);
+            } else if (child instanceof ScrollPane scroll && scroll.getContent() instanceof Pane list) {
                 for (Node entry : list.getChildren()) if (entry.isVisible()) items.add(entry);
             } else items.add(child);
         }
@@ -243,6 +259,8 @@ final class ShellEntrance {
                         new KeyValue(node.translateXProperty(), 0, EASE),
                         new KeyValue(node.translateYProperty(), 0, EASE)));
         timeline.setDelay(Duration.millis(Math.max(0, delayMs)));
+        // Render the moving node from a cached bitmap: its shadow/effects are not recomputed every frame.
+        node.setCache(true); node.setCacheHint(javafx.scene.CacheHint.SPEED);
         timeline.setOnFinished(e -> { settle(node); contentAnimations.remove(node); });
         timeline.play();
         return timeline;
@@ -250,6 +268,7 @@ final class ShellEntrance {
 
     /** Forces the natural end state and hands the properties back to CSS (as before the animation touched them). */
     private void settle(Node node) {
+        node.setCacheHint(javafx.scene.CacheHint.DEFAULT); node.setCache(false);
         StyleOrigin[] o = origins.remove(node);
         if (o == null) o = new StyleOrigin[3];
         restore(node.opacityProperty(), 1, o[0]);

@@ -86,7 +86,17 @@ $repo = '-Dmaven.repo.local=' + (Join-Path (Get-Location) '.m2/repository')
 mvn -B -ntp -f desktop/pom.xml $repo package -DskipTests
 ```
 
-Bu paylaşımda otomatik test kaynakları ve test çıktıları bulunmaz. Derleme regresyon testi yerine geçmez.
+### Testler
+
+Backend davranışı `src/test/java` altındaki JUnit 5 testleriyle korunur (~25 sn):
+
+```powershell
+mvn -B -ntp "-Dmaven.repo.local=.m2/repository" test
+```
+
+Testler her seferinde geçici bir klasörde yeni bir SQLite çalışma alanı açar ve backend'i yalnızca genel servisleri üzerinden çalıştırır: uçtan uca demo akışı (miktar, stok, fire ve maliyet toplamları), güvenlik ve roller, sipariş/ana veri kuralları, stok defteri ve satın alma, üretim–kesim–dikim–kalite–sevkiyat kuralları, iade/fason/teslimat/koleksiyon modülleri, raporlar, yedekleme. `start-desktop.ps1` hızlı açılış için testleri atlar; backend kodu değiştiğinde testleri ayrıca çalıştırın.
+
+Tüm repository'ler SQL ifadelerini `common/infrastructure/database/Sql.java` yardımcısıyla çalıştırır (`Sql.list`, `Sql.one`, `Sql.number`, `Sql.exists`, `Sql.update`, `Sql.insert`). Yazma işlemlerindeki benzersizlik ihlalleri her yerde tutarlı biçimde `DUPLICATE_OPERATION` hatasına çevrilir.
 
 ## Proje düzeni
 
