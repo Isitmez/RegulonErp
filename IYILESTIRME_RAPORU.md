@@ -116,9 +116,10 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
 - **Konum:** `desktop/src/main/java/com/regulon/desktop/ProductImages.java` ve `ModuleScreens.java`
 - **Durum:** `ProductImages.exportTo` ve `ProductImages.copyAssets` metotları eklendi. Yedek oluşturulduğunda (`Create backup`) aktif çalışma alanındaki ürün fotoğrafları (`desktop-assets/<db>.images/*.photo`) yedek dosyasının yanındaki `desktop-assets` klasörüne otomatik olarak kopyalanıyor; yedekten geri yükleme (`Restore backup`) yapıldığında ise fotoğraflar yeni çalışma alanına eksiksiz taşınıyor.
 
-### 4.3. Otomatik Birim ve Entegrasyon Test Paketi (`src/test`) Eksikliği
-- **Konum:** `pom.xml` ve `desktop/pom.xml`
-- **Sorun:** Projede `src/test/java` dizini ve test çerçevesi (JUnit 5 / AssertJ vb.) yer almıyor (`README.md` satır 82'de belirtildiği üzere). Ekip halinde yeni geliştirmeler yapılırken mevcut kuralların (stok, maliyet, yetki, SQLite trigger'ları) bozulmadığını doğrulamak için kalıcı bir otomatik test paketi kurulmalı.
+### 4.3. [Tamamlandı] Otomatik Birim ve Entegrasyon Test Paketi (`src/test`) Eksikliği
+- **Konum:** `pom.xml`, `desktop/pom.xml`, `src/test/java/com/regulon/...` ve `desktop/src/test/java/com/regulon/desktop/...`
+- **Detaylı Plan:** [TEST_PAKETI_PLANI.md](TEST_PAKETI_PLANI.md)
+- **Durum:** JUnit 5 (`5.11.4`) ve `maven-surefire-plugin` (`3.6.1`) yapılandırıldı; `@TempDir` izolasyonu ile çalışan 4 katmanlı 5 test sınıfı (`DomainValidationAndMoneyTest`, `DatabaseAndBackupIntegrationTest`, `AuthAndSecurityIntegrationTest`, `ErpEndToEndWorkflowTest`, `DesktopFormattingAndAssetsTest`) oluşturuldu ve doğrulandı.
 
 ### 4.4. Dokümantasyon ve Dağıtım Paketi Eksikleri
 - **Kırık Bağlantı (`CONTRIBUTING.md`):** `README.md` satır 97'de referans verilen `CONTRIBUTING.md` dosyası repo kök dizininde mevcut değil.
