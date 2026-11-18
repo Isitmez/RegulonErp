@@ -45,12 +45,17 @@ final class EntryForm {
         var field = new CheckBox(title); field.setSelected(initial); grid.add(field, 0, row++, 2, 1); values.put(key, field::isSelected); return this;
     }
     <T> EntryForm pick(String key, String title, List<T> options, Function<T, String> display) {
+        return pick(key, title, options, null, display);
+    }
+    <T> EntryForm pick(String key, String title, List<T> options, T initial, Function<T, String> display) {
         var picker = new ComboBox<T>(); picker.getItems().setAll(options); picker.setMaxWidth(Double.MAX_VALUE); picker.setId("entry-" + key);
         picker.setConverter(new StringConverter<>() {
-            @Override public String toString(T value) { return value == null ? "Select?" : display.apply(value); }
+            @Override public String toString(T value) { return value == null ? "Select…" : display.apply(value); }
             @Override public T fromString(String value) { throw new UnsupportedOperationException(); }
         });
-        picker.setPromptText("Select?"); if (options.size() == 1) picker.getSelectionModel().selectFirst();
+        picker.setPromptText("Select…");
+        if (initial != null) picker.getSelectionModel().select(initial);
+        else if (options.size() == 1) picker.getSelectionModel().selectFirst();
         add(title, picker); values.put(key, picker::getValue); return this;
     }
     EntryForm note(String text) { var label = new Label(text); label.setWrapText(true); label.getStyleClass().add("muted"); grid.add(label, 0, row++, 2, 1); return this; }

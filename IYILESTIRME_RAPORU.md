@@ -48,14 +48,14 @@ Mevcut işleyişte kullanıcı ekranına doğrudan hatalı veya eksik yansıyan,
 
 Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak JavaFX masaüstü arayüzünde karşılığı/butonu bulunmayan metotlar:
 
-### 2.1. Tanımlar (Master Data) Düzenleme (Update) Ekranları
-- **Konum:** `ModuleScreens.java` (`definitions()` — satır 402–418)
-- **Mevcut Backend Metotları:**
+### 2.1. [Tamamlandı] Tanımlar (Master Data) Düzenleme (Update) Ekranları
+- **Konum:** `ModuleScreens.java` (`definitions()`) ve `EntryForm.java`
+- **Bağlanan Backend Metotları:**
   - `CustomerService.update(session, id, code, name, email, phone)`
   - `SupplierService.update(session, id, code, name, email, phone)`
   - `MaterialService.update(session, id, code, name, unit)`
   - `WarehouseService.update(session, id, code, name)`
-- **Sorun:** Arayüzde yalnızca `+ Customer`, `+ Material`, `+ Warehouse`, `+ Supplier` oluşturma butonları var; mevcut kayıtları düzenleme (`Edit`) butonları yok. Ayrıca **Suppliers** tablosunda (`satır 408`) tedarikçinin e-posta ve telefon sütunları tabloya eklenmemiş.
+- **Durum:** Müşteri, Malzeme, Depo ve Tedarikçi sekmelerine seçili kaydı düzenleme (`Edit customer`, `Edit material`, `Edit warehouse`, `Edit supplier`) butonları ve mevcut değerleri doldurulmuş formlar eklendi; `Suppliers` tablosuna eksik olan `Email` ve `Phone` sütunları eklendi ve tüm tablolarda `Code` sütunu `#ID · Kod` hibrit formatına geçirildi.
 
 ### 2.2. Taslak Sipariş, Satın Alma ve Sevkiyat Kalemi Silme / Güncelleme
 - **Müşteri Siparişi (`OrderService.java` / `ModuleScreens.java` satır 116–132):**
