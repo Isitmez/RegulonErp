@@ -69,17 +69,21 @@ Uygulama yerel masaüstü sistemidir; ortak sunucu veya çok bilgisayarlı eşza
 çalışma kurulumu içermez. Ürün fotoğrafları yerel `desktop-assets` klasöründe
 tutulur ve veritabanı yedeğine dahil değildir.
 
-## Derleme
+## Derleme, Test ve Bağımsız Dağıtım Paketi
 
-Java 21 ve Maven ile:
+Java 21 ve Maven ile derleme ve otomatik testleri çalıştırma:
 
 ```powershell
-mvn -B -ntp "-Dmaven.repo.local=.m2/repository" install -DskipTests
 $repo = '-Dmaven.repo.local=' + (Join-Path (Get-Location) '.m2/repository')
-mvn -B -ntp -f desktop/pom.xml $repo package -DskipTests
+mvn -B -ntp $repo test install
+mvn -B -ntp -f desktop/pom.xml $repo test package
 ```
 
-Bu paylaşımda otomatik test kaynakları ve test çıktıları bulunmaz. Derleme regresyon testi yerine geçmez.
+Son kullanıcı için Java veya Maven kurulumu gerektirmeyen bağımsız Windows uygulaması (`dist\RegulonERP\RegulonERP.exe` ve `dist\RegulonERP-win-x64.zip`) üretmek için:
+
+```powershell
+.\build-release.ps1
+```
 
 ## Proje düzeni
 

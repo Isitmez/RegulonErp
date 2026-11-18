@@ -121,9 +121,10 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
 - **Detaylı Plan:** [TEST_PAKETI_PLANI.md](TEST_PAKETI_PLANI.md)
 - **Durum:** JUnit 5 (`5.11.4`) ve `maven-surefire-plugin` (`3.6.1`) yapılandırıldı; `@TempDir` izolasyonu ile çalışan 4 katmanlı 5 test sınıfı (`DomainValidationAndMoneyTest`, `DatabaseAndBackupIntegrationTest`, `AuthAndSecurityIntegrationTest`, `ErpEndToEndWorkflowTest`, `DesktopFormattingAndAssetsTest`) oluşturuldu ve doğrulandı.
 
-### 4.4. Dokümantasyon ve Dağıtım Paketi Eksikleri
-- **Kırık Bağlantı (`CONTRIBUTING.md`):** `README.md` satır 97'de referans verilen `CONTRIBUTING.md` dosyası repo kök dizininde mevcut değil.
-- **Kurulum / Çalıştırılabilir Paket:** Uygulama şu anda yalnızca `start-desktop.ps1` üzerinden Maven ve yerel JDK ile başlatılıyor; son kullanıcı için bağımsız çalıştırılabilir paket (`jpackage` veya çalıştırılabilir uygulama paketi) üretilmiyor.
+### 4.4. [Tamamlandı] Dokümantasyon ve Dağıtım Paketi Eksikleri
+- **Detaylı Plan:** [DAGITIM_VE_DOKUMANTASYON_PLANI.md](DAGITIM_VE_DOKUMANTASYON_PLANI.md)
+- **Katkı Rehberi (`CONTRIBUTING.md`):** `README.md` içinde referans verilen [CONTRIBUTING.md](CONTRIBUTING.md) dosyası mimari, migration, hibrit gösterim ve test standartlarıyla kök dizinde oluşturuldu.
+- **Bağımsız Çalıştırılabilir Paket (`RegulonERP.exe`):** `DesktopLauncher.java` başlatıcı sınıfı, `desktop/pom.xml` manifest yapılandırması ve JDK 21 `jpackage` tabanlı [build-release.ps1](build-release.ps1) betiği oluşturularak son kullanıcı için Java/Maven gerektirmeyen `dist/RegulonERP/RegulonERP.exe` ve `dist/RegulonERP-win-x64.zip` üretimi sağlandı.
 
 ---
 
