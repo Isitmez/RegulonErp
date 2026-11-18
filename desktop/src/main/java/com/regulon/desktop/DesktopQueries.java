@@ -53,8 +53,12 @@ public final class DesktopQueries {
     public record ProductionRow(ProductionOrder order, ProductionOverview overview) { }
 
     public List<OrderRow> orders(Session session, String term, OrderStatus status, int offset) {
+        return orders(session, term, null, status, offset);
+    }
+
+    public List<OrderRow> orders(Session session, String term, Long customerId, OrderStatus status, int offset) {
         var rows = new ArrayList<OrderRow>();
-        for (var order : backend.orders().search(session, term, null, status, PAGE_SIZE, offset)) {
+        for (var order : backend.orders().search(session, term, customerId, status, PAGE_SIZE, offset)) {
             rows.add(new OrderRow(order, backend.customers().get(session, order.customerId()).name()));
         }
         return List.copyOf(rows);

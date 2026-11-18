@@ -272,8 +272,14 @@ public final class RegulonDesktop extends Application {
         return row;
     }
     private void orders() {
-        var content = page("Orders", "Search by order number and status; select a row to view its details.");
+        var content = page("Orders", "Search by order number, customer and status; select a row to view its details.");
         var term = new TextField(); term.setPromptText("Search order number…"); HBox.setHgrow(term, Priority.ALWAYS);
+        var customer = new ComboBox<com.regulon.customers.domain.Customer>(); customer.getItems().add(null);
+        customer.setConverter(new StringConverter<>() {
+            @Override public String toString(com.regulon.customers.domain.Customer value) { return value == null ? "All customers" : "#" + value.id() + " · " + value.name(); }
+            @Override public com.regulon.customers.domain.Customer fromString(String value) { throw new UnsupportedOperationException(); }
+        });
+        customer.setPromptText("All customers");
         var status = new ComboBox<OrderStatus>(); status.getItems().add(null); status.getItems().addAll(OrderStatus.values());
         status.setConverter(new StringConverter<>() {
             @Override public String toString(OrderStatus value) { return value == null ? "All statuses" : Display.status(value); }
@@ -286,7 +292,8 @@ public final class RegulonDesktop extends Application {
         var previous = new Button("Previous"); var next = new Button("Next");
         Runnable load = () -> {
             String search = term.getText(); OrderStatus selected = status.getValue();
-            run(() -> queries.orders(session, search, selected, offset[0]), rows -> {
+            Long customerId = customer.getValue() == null ? null : customer.getValue().id();
+            run(() -> queries.orders(session, search, customerId, selected, offset[0]), rows -> {
                 table.setItems(FXCollections.observableArrayList(rows));
                 previous.setDisable(offset[0] == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
                 count.setText(rows.isEmpty() ? "No records found" : (offset[0] + 1) + "–" + (offset[0] + rows.size()) + " records");
@@ -300,8 +307,11 @@ public final class RegulonDesktop extends Application {
         open.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
         table.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && !table.getSelectionModel().isEmpty()) open.fire(); });
         var create = button("+ New order", "primary", modules::createOrder); create.setVisible(can(Permission.MANAGE_ORDERS)); create.setManaged(can(Permission.MANAGE_ORDERS));
-        content.getChildren().addAll(new HBox(12, term, status, search, create), panel("Order register", table), new HBox(12, previous, next, count, open));
-        load.run();
+        content.getChildren().addAll(new HBox(12, term, customer, status, search, create), panel("Order register", table), new HBox(12, previous, next, count, open));
+        run(() -> DesktopQueries.all((l, o) -> backend.customers().list(session, l, o)), customers -> {
+            customer.getItems().addAll(customers);
+            load.run();
+        });
     }
 
     void orderDetail(long id) {

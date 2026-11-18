@@ -230,19 +230,27 @@ final class ModuleScreens {
                                 () -> app.orderDetail(order.id()));
                     });
         });
+        var remove = selected("Remove line", Permission.MANAGE_ORDERS, lines, row -> {
+            if (!draft)
+                return;
+            load(() -> {
+                b.orders().removeLine(s, row.line().orderLineId());
+                return true;
+            }, () -> app.orderDetail(order.id()));
+        });
         var confirm = action("Confirm order", Permission.MANAGE_ORDERS,
                 () -> load(() -> b.orders().confirm(s, order.id()), () -> app.orderDetail(order.id())));
         confirm.setDisable(!draft || lines.getItems().isEmpty());
         var cancel = action("Cancel order", Permission.MANAGE_ORDERS,
                 () -> load(() -> b.orders().cancel(s, order.id()), () -> app.orderDetail(order.id())));
         cancel.setDisable(!(draft || order.status() == OrderStatus.CONFIRMED));
-        for (var control : List.of(add, update, confirm)) {
+        for (var control : List.of(add, update, remove, confirm)) {
             control.setVisible(draft && app.can(Permission.MANAGE_ORDERS));
             control.setManaged(control.isVisible());
         }
         cancel.setVisible((draft || order.status() == OrderStatus.CONFIRMED) && app.can(Permission.MANAGE_ORDERS));
         cancel.setManaged(cancel.isVisible());
-        return tools(add, update, confirm, cancel);
+        return tools(add, update, remove, confirm, cancel);
     }
 
     private record RequirementData(List<CustomerOrder> orders, List<Warehouse> warehouses, List<Material> materials) {
@@ -361,7 +369,7 @@ final class ModuleScreens {
                 rows.add(new PurchaseRow(order, b.suppliers().get(s, order.supplierId()).name()));
             return rows;
         }, rows -> {
-            var list = table(rows, col("Purchase order no.", r -> r.order().orderNumber()),
+            var list = table(rows, col("Purchase order no.", r -> "#" + r.order().id() + " · " + r.order().orderNumber()),
                     col("Supplier", PurchaseRow::supplier), col("Status", r -> Display.status(r.order().status())),
                     col("Line", r -> "" + r.order().lines().size()));
             var detail = new VBox(12);
@@ -372,23 +380,50 @@ final class ModuleScreens {
                 app.run(() -> {
                     var names = new HashMap<Long, String>();
                     for (var line : row.order().lines())
-                        names.put(line.materialId(), b.materials().get(s, line.materialId()).name());
+                        names.put(line.materialId(), "#" + line.materialId() + " · " + b.materials().get(s, line.materialId()).name());
                     return names;
-                }, names -> detail.getChildren()
-                        .setAll(panel("Material lines",
-                                table(row.order().lines(), col("Material", l -> names.get(l.materialId())),
-                                        col("Order", l -> Display.quantity(l.quantity())),
-                                        col("Received", l -> Display.quantity(l.receivedQuantity()))))));
+                }, names -> {
+                    var lineTable = table(row.order().lines(),
+                            col("Line", l -> "#" + l.id()),
+                            col("Material", l -> names.get(l.materialId())),
+                            col("Order", l -> Display.quantity(l.quantity())),
+                            col("Received", l -> Display.quantity(l.receivedQuantity())));
+                    boolean draft = row.order().status() == PurchaseStatus.DRAFT;
+                    var editLine = selected("Edit line quantity", Permission.MANAGE_PURCHASING, lineTable, l -> draft, l -> edit(
+                            form("Purchase line quantity - #" + l.id())
+                                    .text("quantity", "Quantity (material unit)", Display.quantity(l.quantity())),
+                            data -> {
+                                long quantity = data.fixed("quantity");
+                                load(() -> b.purchasing().updateLine(s, row.order().id(), l.id(), quantity),
+                                        () -> app.navigate("Purchasing"));
+                            }));
+                    var removeLine = selected("Remove line", Permission.MANAGE_PURCHASING, lineTable, l -> draft, l -> load(() -> {
+                        b.purchasing().removeLine(s, row.order().id(), l.id());
+                        return true;
+                    }, () -> app.navigate("Purchasing")));
+                    for (var control : List.of(editLine, removeLine)) {
+                        control.setVisible(draft && app.can(Permission.MANAGE_PURCHASING));
+                        control.setManaged(control.isVisible());
+                    }
+                    var panelBox = draft && app.can(Permission.MANAGE_PURCHASING)
+                            ? panel("Material lines", tools(editLine, removeLine), lineTable)
+                            : panel("Material lines", lineTable);
+                    detail.getChildren().setAll(panelBox);
+                });
             });
             content.getChildren().addAll(
                     tools(action("+ Create purchase order", Permission.MANAGE_PURCHASING, this::createPurchase),
-                            selected("Add line", Permission.MANAGE_PURCHASING, list, r -> addPurchaseLine(r.order())),
+                            selected("Add line", Permission.MANAGE_PURCHASING, list,
+                                    r -> r.order().status() == PurchaseStatus.DRAFT, r -> addPurchaseLine(r.order())),
                             selected("Place order", Permission.MANAGE_PURCHASING, list,
+                                    r -> r.order().status() == PurchaseStatus.DRAFT && !r.order().lines().isEmpty(),
                                     r -> load(() -> b.purchasing().placeOrder(s, r.order().id()),
                                             () -> app.navigate("Purchasing"))),
                             selected("Receive goods", Permission.MANAGE_PURCHASING, list,
+                                    r -> r.order().status() == PurchaseStatus.ORDERED || r.order().status() == PurchaseStatus.PARTIALLY_RECEIVED,
                                     r -> receivePurchase(r.order())),
                             selected("Cancel", Permission.MANAGE_PURCHASING, list,
+                                    r -> r.order().status() == PurchaseStatus.DRAFT || r.order().status() == PurchaseStatus.ORDERED,
                                     r -> load(() -> b.purchasing().cancel(s, r.order().id()),
                                             () -> app.navigate("Purchasing")))),
                     panel("Purchase orders", list), detail);
@@ -812,11 +847,33 @@ final class ModuleScreens {
                                 "#" + stock.id() + " · " + prod.productionNumber() + " / " + variant.sku());
                     }
                     return stockLabels;
-                }, stockLabels -> details.getChildren().setAll(panel("Shipment lines", table(selected.items(),
-                        col("Line", r -> "#" + r.id()),
-                        col("Finished stock",
-                                r -> stockLabels.getOrDefault(r.finishedStockId(), "#" + r.finishedStockId())),
-                        col("Quantity", r -> Display.number(r.quantity()))))));
+                }, stockLabels -> {
+                    var itemTable = table(selected.items(),
+                            col("Line", r -> "#" + r.id()),
+                            col("Finished stock",
+                                    r -> stockLabels.getOrDefault(r.finishedStockId(), "#" + r.finishedStockId())),
+                            col("Quantity", r -> Display.number(r.quantity())));
+                    boolean draft = selected.status() == ShipmentStatus.DRAFT;
+                    var editItem = selected("Edit item quantity", Permission.MANAGE_SHIPMENTS, itemTable, i -> draft, i -> edit(
+                            form("Shipment item quantity - #" + i.id())
+                                    .text("quantity", "To ship (units)", "" + i.quantity()),
+                            data -> {
+                                long quantity = data.whole("quantity");
+                                load(() -> b.shipments().updateItem(s, selected.id(), i.id(), quantity),
+                                        () -> app.navigate("Shipments"));
+                            }));
+                    var removeItem = selected("Remove item", Permission.MANAGE_SHIPMENTS, itemTable, i -> draft,
+                            i -> load(() -> b.shipments().removeItem(s, selected.id(), i.id()),
+                                    () -> app.navigate("Shipments")));
+                    for (var control : List.of(editItem, removeItem)) {
+                        control.setVisible(draft && app.can(Permission.MANAGE_SHIPMENTS));
+                        control.setManaged(control.isVisible());
+                    }
+                    var panelBox = draft && app.can(Permission.MANAGE_SHIPMENTS)
+                            ? panel("Shipment lines", tools(editItem, removeItem), itemTable)
+                            : panel("Shipment lines", itemTable);
+                    details.getChildren().setAll(panelBox);
+                });
             });
             content.getChildren()
                     .addAll(tools(
@@ -831,7 +888,8 @@ final class ModuleScreens {
                                                         load(() -> b.shipments().create(s, number, order),
                                                                 () -> app.navigate("Shipments"));
                                                     }))),
-                            selected("Add finished goods", Permission.MANAGE_SHIPMENTS, list, this::addShipmentItem),
+                            selected("Add finished goods", Permission.MANAGE_SHIPMENTS, list,
+                                    row -> row.status() == ShipmentStatus.DRAFT, this::addShipmentItem),
                             selected("Post shipment", Permission.MANAGE_SHIPMENTS, list,
                                     row -> row.status() == ShipmentStatus.DRAFT && !row.items().isEmpty(), row -> {
                                         String key = operation();

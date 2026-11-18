@@ -57,14 +57,14 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
   - `WarehouseService.update(session, id, code, name)`
 - **Durum:** Müşteri, Malzeme, Depo ve Tedarikçi sekmelerine seçili kaydı düzenleme (`Edit customer`, `Edit material`, `Edit warehouse`, `Edit supplier`) butonları ve mevcut değerleri doldurulmuş formlar eklendi; `Suppliers` tablosuna eksik olan `Email` ve `Phone` sütunları eklendi ve tüm tablolarda `Code` sütunu `#ID · Kod` hibrit formatına geçirildi.
 
-### 2.2. Taslak Sipariş, Satın Alma ve Sevkiyat Kalemi Silme / Güncelleme
-- **Müşteri Siparişi (`OrderService.java` / `ModuleScreens.java` satır 116–132):**
-  - `OrderService.removeLine(session, lineId)` backend'de mevcut fakat `orderActions` içinde taslak siparişten kalem silme butonu yok.
-  - `OrderService.search` metodu `customerId` parametresini desteklediği halde Siparişler ekranında müşteriye göre filtreleme kutusu yok.
-- **Satın Alma Siparişi (`PurchaseService.java` / `ModuleScreens.java` satır 194–213):**
-  - `PurchaseService.updateLine` ve `PurchaseService.removeLine` backend'de hazır, ancak Satın Alma ekranında taslak siparişteki malzeme kaleminin miktarını güncelleme veya satırı silme butonu bulunmuyor.
-- **Sevkiyat (`ShipmentService.java` / `ModuleScreens.java` satır 369–382):**
-  - `ShipmentService.updateItem` ve `ShipmentService.removeItem` backend'de hazır, ancak Sevkiyat ekranında taslak sevkiyata eklenen mamul kalemini düzenleme veya çıkarma butonu yok.
+### 2.2. [Tamamlandı] Taslak Sipariş, Satın Alma ve Sevkiyat Kalemi Silme / Güncelleme
+- **Müşteri Siparişi (`OrderService.java` / `RegulonDesktop.java` / `DesktopQueries.java` / `ModuleScreens.java`):**
+  - `OrderService.removeLine(session, lineId)` için taslak sipariş detayına `Remove line` butonu eklendi.
+  - `OrderService.search` metodunun `customerId` parametresi `DesktopQueries.orders` üzerinden Siparişler ekranındaki yeni müşteri filtreleme kutusuna (`All customers` / `#ID · Müşteri Adı`) bağlandı.
+- **Satın Alma Siparişi (`PurchaseService.java` / `ModuleScreens.java`):**
+  - Taslak satın alma siparişlerinin malzeme kalemleri paneline `Edit line quantity` (`PurchaseService.updateLine`) ve `Remove line` (`PurchaseService.removeLine`) butonları eklendi; ayrıca ana işlem butonlarına durum koşulları (`DRAFT` / `ORDERED` / `PARTIALLY_RECEIVED`) bağlandı.
+- **Sevkiyat (`ShipmentService.java` / `ModuleScreens.java`):**
+  - Taslak sevkiyatların kalemler paneline `Edit item quantity` (`ShipmentService.updateItem`) ve `Remove item` (`ShipmentService.removeItem`) butonları eklendi.
 
 ### 2.3. Üretim, Dikim, Kalite ve Maliyet Detay Görünümleri
 - **Dikim İlerleme Geçmişi ve Ret Nedenleri (`SewingService.history`):** Kısmi dikim kayıtlarının geçmişi ve girilen `rejectionReason` (ret gerekçesi) veritabanında tutuluyor ancak Dikim ekranında (`ModuleScreens.java` satır 310–322) seçili dikim kaydının alt geçmiş tablosu gösterilmiyor.
