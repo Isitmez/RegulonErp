@@ -35,12 +35,12 @@ Mevcut işleyişte kullanıcı ekranına doğrudan hatalı veya eksik yansıyan,
 - **Sorun:** Tire (`–`), üç nokta (`…`) ve sol ok (`←`) karakterleri kaynak kodda `?` olarak bozulmuş durumdaydı.
 - **Durum:** Tüm bozuk `?` karakterleri orijinal Unicode karşılıklarıyla (`–`, `…`, `←`) güncellendi.
 
-### 1.3. Tablolarda Kayıt/Kullanıcı Adı Yerine Ham `ID` Gösterilen Alanlar
-- **Warehouse Transfers (`TransferSubcontractScreens.java` satır 37):** `Source lot` sütunu yalnızca `sourceLotId` numarasını gösteriyor; kaynak depo adı, malzeme kodu ve lot/rulo bilgisi gösterilmeli.
-- **Returns & Rework (`CollectionReturnScreens.java` satır 49, 58, 62):** `Shipment item`, `Variant` ve `Release` sütunları `#ID` olarak gösteriliyor; sevk numarası, ürün/varyant bilgisi ve iade numarası ile eşleştirilmeli.
-- **Cutting (`ModuleScreens.java` satır 283):** Kesim malzeme tahsisleri tablosunda lot kodu yerine yalnızca `lotId` sayısı yazıyor.
-- **Shipments (`ModuleScreens.java` satır 374):** Sevkiyat kalemleri tablosunda `Finished stock` sütunu yalnızca `finishedStockId` gösteriyor; üretim emri ve varyant adı gösterilmeli.
-- **Order Details → Timeline (`FulfillmentScreens.java` satır 18):** Sipariş zaman çizelgesinde işlemi yapan kullanıcının adı yerine ham `User ID` (`actorId`) gösteriliyor.
+### 1.3. [Tamamlandı] Tablolarda Kayıt/Kullanıcı Adı Yerine Ham `ID` Gösterilen Alanlar (`#ID · Kod/Ad` Hibrit Formatı)
+- **Warehouse Transfers (`TransferSubcontractScreens.java`):** `Transfer`, `Source lot` ve `Destination` sütunları `#ID · Depo / Malzeme / Lot / Rulo` hibrit formatına geçirildi; ayrıca **Subcontracting** tablosundaki `Job`, `Production`, `Supplier` ve `Sewing link` sütunları `#ID · Kod/Ad` olarak düzenlendi.
+- **Returns & Rework (`CollectionReturnScreens.java`):** `Return no.`, `Shipment item`, `Warehouse`, `Variant`, `Dispatch` ve `Release` sütunları `#ID · Kod/SKU` hibrit formatıyla eşleştirildi.
+- **Cutting (`ModuleScreens.java`):** Kesim partileri ve malzeme tahsisleri tablosunda `Allocation` (`#ID`) ve `Lot` (`#ID · Malzeme / Lot / Rulo`) hibrit formatına geçirildi.
+- **Shipments (`ModuleScreens.java`):** Sevkiyat listesi, sevkiyat kalemleri (`Finished stock`: `#ID · Üretim No / Varyant SKU`) ve mamul seçim kutusu `#ID · Kod` formatına geçirildi.
+- **Order Details → Timeline & Activity History (`Fulfillment.java`, `FulfillmentRepository.java`, `FulfillmentScreens.java`, `ActivityRepository.java`):** Zaman çizelgesi, geciken siparişler ve işlem geçmişinde kullanıcı ve sipariş referansları `#ID · username` / `#ID · orderNumber` hibrit formatına dönüştürüldü.
 
 ---
 

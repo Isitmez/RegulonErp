@@ -278,9 +278,24 @@ final class ModuleScreens {
 
     private void cutting() {
         productionScope("Cutting", "Cutting batches, fabric allocation, consumption and waste records.", (body, production) -> app.run(() -> all((limit, offset) -> b.cutting().list(s, production.id(), limit, offset)), rows -> {
-            var list = table(rows, col("Cutting no.", CuttingRecord::cuttingNumber), col("Planned", r -> Display.number(r.plannedQuantity())), col("Completed", r -> Display.number(r.completedQuantity())), col("Status", r -> Display.status(r.status())));
+            var list = table(rows, col("Cutting no.", r -> "#" + r.id() + " · " + r.cuttingNumber()), col("Planned", r -> Display.number(r.plannedQuantity())), col("Completed", r -> Display.number(r.completedQuantity())), col("Status", r -> Display.status(r.status())));
             var allocations = new VBox(10);
-            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> { allocations.getChildren().clear(); if (selected != null) allocations.getChildren().add(panel("Material allocations", table(selected.allocations(), col("Allocation", a -> "" + a.id()), col("Lot", a -> "" + a.lotId()), col("Allocated", a -> Display.quantity(a.quantity()))))); });
+            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                allocations.getChildren().clear(); if (selected == null) return;
+                app.run(() -> {
+                    var lotLabels = new HashMap<Long, String>();
+                    for (var a : selected.allocations()) {
+                        var lot = b.inventory().getLot(s, a.lotId());
+                        var mat = b.materials().get(s, lot.materialId());
+                        String roll = lot.rollCode().isBlank() ? "" : " / " + lot.rollCode();
+                        lotLabels.put(a.lotId(), "#" + lot.id() + " · " + mat.code() + " / " + lot.lotCode() + roll);
+                    }
+                    return lotLabels;
+                }, lotLabels -> allocations.getChildren().setAll(panel("Material allocations", table(selected.allocations(),
+                        col("Allocation", a -> "#" + a.id()),
+                        col("Lot", a -> lotLabels.getOrDefault(a.lotId(), "#" + a.lotId())),
+                        col("Allocated", a -> Display.quantity(a.quantity()))))));
+            });
             body.getChildren().setAll(tools(action("+ Cutting batch", Permission.MANAGE_PRODUCTION, () -> edit(form("Create cutting batch").text("number", "Cutting no.", "").text("quantity", "Planned (units)", "1"), data -> {
                 String number = data.text("number"); long quantity = data.whole("quantity"); load(() -> b.cutting().create(s, number, production.id(), quantity), () -> app.navigate("Cutting"));
             })), selected("Allocate fabric", Permission.MANAGE_PRODUCTION, list, this::allocate), selected("Complete cutting", Permission.MANAGE_PRODUCTION, list, this::completeCutting),
@@ -369,9 +384,24 @@ final class ModuleScreens {
     private void shipments() {
         var content = app.page("Shipments", "Draft shipments and posted dispatch records. Only quality-approved stock is used.");
         app.run(() -> all((limit, offset) -> b.shipments().list(s, null, limit, offset)), rows -> {
-            var list = table(rows, col("Shipment no.", Shipment::shipmentNumber), col("Status", r -> Display.status(r.status())), col("Quantity", r -> Display.number(r.items().stream().mapToLong(i -> i.quantity()).sum())), col("Posted (UTC)", r -> r.postedAt() == null ? "—" : r.postedAt()));
+            var list = table(rows, col("Shipment no.", r -> "#" + r.id() + " · " + r.shipmentNumber()), col("Status", r -> Display.status(r.status())), col("Quantity", r -> Display.number(r.items().stream().mapToLong(i -> i.quantity()).sum())), col("Posted (UTC)", r -> r.postedAt() == null ? "—" : r.postedAt()));
             var details = new VBox(12);
-            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> { details.getChildren().clear(); if (selected != null) details.getChildren().add(panel("Shipment lines", table(selected.items(), col("Line", r -> "" + r.id()), col("Finished stock", r -> "" + r.finishedStockId()), col("Quantity", r -> Display.number(r.quantity()))))); });
+            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                details.getChildren().clear(); if (selected == null) return;
+                app.run(() -> {
+                    var stockLabels = new HashMap<Long, String>();
+                    for (var item : selected.items()) {
+                        var stock = b.shipments().finishedStock(s, item.finishedStockId());
+                        var prod = b.production().get(s, stock.productionOrderId());
+                        var variant = b.products().getVariant(s, stock.variantId());
+                        stockLabels.put(item.finishedStockId(), "#" + stock.id() + " · " + prod.productionNumber() + " / " + variant.sku());
+                    }
+                    return stockLabels;
+                }, stockLabels -> details.getChildren().setAll(panel("Shipment lines", table(selected.items(),
+                        col("Line", r -> "#" + r.id()),
+                        col("Finished stock", r -> stockLabels.getOrDefault(r.finishedStockId(), "#" + r.finishedStockId())),
+                        col("Quantity", r -> Display.number(r.quantity()))))));
+            });
             content.getChildren().addAll(tools(action("+ New shipment", Permission.MANAGE_SHIPMENTS, () -> app.run(this::orders, options -> edit(form("Create shipment").text("number", "Shipment no.", "").pick("order", "Order", options, CustomerOrder::orderNumber), data -> {
                 String number = data.text("number"); long order = data.choice("order", CustomerOrder.class).id(); load(() -> b.shipments().create(s, number, order), () -> app.navigate("Shipments"));
             }))), selected("Add finished goods", Permission.MANAGE_SHIPMENTS, list, this::addShipmentItem),
@@ -380,11 +410,20 @@ final class ModuleScreens {
                     note("A posted dispatch does not confirm delivery to the recipient. Draft shipments do not reserve stock."));
         });
     }
+    private record StockChoice(com.regulon.shipment.domain.FinishedStock stock, String title) { }
     private void addShipmentItem(Shipment shipment) {
-        app.run(() -> all((limit, offset) -> b.shipments().availableStock(s, shipment.orderId(), limit, offset)), stock -> edit(form("Add finished goods to shipment")
-                .pick("stock", "Approved finished stock", stock, row -> "Production " + row.productionOrderId() + " - Variant " + row.variantId() + " · " + row.availableQuantity() + " units")
+        app.run(() -> {
+            var choices = new ArrayList<StockChoice>();
+            for (var row : all((limit, offset) -> b.shipments().availableStock(s, shipment.orderId(), limit, offset))) {
+                var prod = b.production().get(s, row.productionOrderId());
+                var variant = b.products().getVariant(s, row.variantId());
+                choices.add(new StockChoice(row, "#" + row.id() + " · " + prod.productionNumber() + " · " + variant.sku() + " (" + row.availableQuantity() + " units)"));
+            }
+            return choices;
+        }, stock -> edit(form("Add finished goods to shipment")
+                .pick("stock", "Approved finished stock", stock, StockChoice::title)
                 .text("quantity", "To ship (units)", "1"), data -> {
-            long selected = data.choice("stock", com.regulon.shipment.domain.FinishedStock.class).id(), quantity = data.whole("quantity"); load(() -> b.shipments().addItem(s, shipment.id(), selected, quantity), () -> app.navigate("Shipments"));
+            long selected = data.choice("stock", StockChoice.class).stock().id(), quantity = data.whole("quantity"); load(() -> b.shipments().addItem(s, shipment.id(), selected, quantity), () -> app.navigate("Shipments"));
         }));
     }
 

@@ -34,7 +34,7 @@ public final class FulfillmentRepository {
     }
     public List<Event> timeline(Connection c,long id,int limit,int offset) throws SQLException {
         String sql="""
-            SELECT occurred_at,source,event,detail,actor FROM (
+            SELECT t.occurred_at,t.source,t.event,t.detail,t.actor,coalesce(u.username,'') FROM (
               SELECT occurred_at,'ORDER' source,to_status event,coalesce(from_status,'NEW') detail,actor_user_id actor,'O' || id tie FROM order_history WHERE order_id=?
               UNION ALL SELECT h.occurred_at,'PRODUCTION',h.to_status,p.production_number || ': ' || coalesce(h.from_status,'NEW'),h.actor_user_id,'P' || h.id FROM production_history h JOIN production_orders p ON p.id=h.production_order_id JOIN order_lines l ON l.id=p.order_line_id WHERE l.order_id=?
               UNION ALL SELECT occurred_at,'FULFILLMENT',event,detail,actor_id,'F' || id FROM operational_audit WHERE order_id=?
@@ -46,8 +46,8 @@ public final class FulfillmentRepository {
               UNION ALL SELECT h.occurred_at,'RETURNS',h.event,r.return_number || ': ' || h.notes,h.actor_id,'R' || h.id FROM return_events h JOIN customer_returns r ON r.id=h.return_id JOIN shipment_items i ON i.id=r.shipment_item_id JOIN shipments sh ON sh.id=i.shipment_id WHERE sh.order_id=?
               UNION ALL SELECT r.sent_at,'SUBCONTRACT','SENT',r.job_number,r.sent_by,'J' || r.id FROM subcontract_jobs r JOIN production_orders p ON p.id=r.production_order_id JOIN order_lines l ON l.id=p.order_line_id WHERE l.order_id=? AND r.sent_at IS NOT NULL
               UNION ALL SELECT h.occurred_at,'SUBCONTRACT','RECEIVED',r.job_number || ': accepted ' || h.accepted_quantity || ', rejected ' || h.rejected_quantity,h.actor_id,'JR' || h.id FROM subcontract_receipts h JOIN subcontract_jobs r ON r.id=h.job_id JOIN production_orders p ON p.id=r.production_order_id JOIN order_lines l ON l.id=p.order_line_id WHERE l.order_id=?
-            ) ORDER BY occurred_at,tie LIMIT ? OFFSET ?
+            ) t LEFT JOIN users u ON u.id=t.actor ORDER BY t.occurred_at,t.tie LIMIT ? OFFSET ?
             """;
-        try(var s=c.prepareStatement(sql)){for(int i=1;i<=11;i++)s.setLong(i,id);s.setInt(12,limit);s.setInt(13,offset);var out=new ArrayList<Event>();try(var r=s.executeQuery()){while(r.next())out.add(new Event(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getLong(5)));}return List.copyOf(out);}
+        try(var s=c.prepareStatement(sql)){for(int i=1;i<=11;i++)s.setLong(i,id);s.setInt(12,limit);s.setInt(13,offset);var out=new ArrayList<Event>();try(var r=s.executeQuery()){while(r.next())out.add(new Event(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getLong(5),r.getString(6)));}return List.copyOf(out);}
     }
 }
