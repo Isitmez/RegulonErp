@@ -81,15 +81,14 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
 
 ## 3. Öncelik: Yarım Kalan İş Akışları, Demo Verisi ve Denetim (Audit)
 
-### 3.1. Örnek Sistemin (`ErpDemo`) V006–V008 Modüllerini Kapsamaması
-- **Konum:** `src/main/java/com/regulon/demo/ErpDemo.java` (`populate` — satır 80–163)
-- **Sorun:** Demo çalışma alanı oluşturulduğunda yalnızca `V001`–`V005` modülleri (Müşteri, Ürün, Sipariş, BOM, Satın Alma, Kesim, Dikim, Kalite, Sevkiyat) için örnek veri üretiliyor. `V006`–`V008` ile eklenen:
-  - **Model & Collections** (`product_collections`, `garment_models`)
-  - **Warehouse Transfers** (`warehouse_transfers`)
-  - **Returns & Rework** (`customer_returns`, `return_releases`, `replacement_dispatches`)
-  - **Subcontracting** (`subcontract_jobs`, `subcontract_sewing_links`, `subcontract_receipts`)
-  - **Delivery Tracking & Order Schedule** (`order_schedule`, `shipment_delivery`)
-  modülleri demo veritabanında tamamen boş geliyor.
+### 3.1. [Tamamlandı] Örnek Sistemin (`ErpDemo`) V006–V008 Modüllerini Kapsamaması
+- **Konum:** `src/main/java/com/regulon/demo/ErpDemo.java` (`populate` & `populateExtendedModules`)
+- **Durum:** Mevcut 500 adetlik tişört demo senaryosunun çıktıları (`DemoResult`) korunarak `V006`–`V008` modüllerinin tamamı için birbirine bağlı örnek iş akışı eklendi:
+  - **Model & Collections** (`DEMO-SS26` koleksiyonu ve `DEMO-MDL-TEE` model kartı)
+  - **Warehouse Transfers** (`DEMO-ATELIER` ikincil deposu, `DEMO-TRF-01` tamamlanmış ve `DEMO-TRF-02` yolda transfer)
+  - **Returns & Rework** (`DEMO-RET-01` iade, tamir, kalite serbest bırakma ve `DEMO-REP-01` değişim sevkiyatı)
+  - **Subcontracting** (`DEMO-PROD-SUB` 20 adetlik ek üretim, `DEMO-SUB-01` fason iş emri, dikim bağlantısı, teslim alma ve maliyet kaydı)
+  - **Delivery Tracking & Order Schedule** (Sipariş teslim tarihi ve `DEMO-SHIP-480` teslimat onayı)
 
 ### 3.2. Ürün Varyantı Düzenleme ve Reçete (BOM) İçeriği Görüntüleme
 - **Varyant Güncelleme:** `ProductService.java` içinde ürün (`Product`) güncelleme metodu var fakat `ProductVariant` (SKU, beden, renk) güncelleme metodu ne backend'de ne de arayüzde mevcut.
