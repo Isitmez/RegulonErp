@@ -33,7 +33,9 @@ public final class SubcontractService {
             if(suppliers.find(c,supplierId).isEmpty())throw missing("Supplier");
             if(dueDate.isBefore(production.plannedStart()))invalid("Due date cannot precede planned production start");
             if(quantity>production.quantity()-jobs.assigned(c,productionId))throw rule("Subcontract assignments exceed production quantity");
-            return job(c,jobs.insert(c,number,productionId,supplierId,quantity,dueDate,agreedCostMinor,actor));
+            var created=job(c,jobs.insert(c,number,productionId,supplierId,quantity,dueDate,agreedCostMinor,actor));
+            com.regulon.activity.persistence.ActivityRepository.record(c,actor,"Subcontracting","CREATED",created.jobNumber(),"Production #"+productionId+"; supplier #"+supplierId+"; quantity: "+quantity);
+            return created;
         });
     }
     public SubcontractJob attachSewing(Session session,long jobId,long sewingRecordId){

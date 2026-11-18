@@ -1278,6 +1278,9 @@ final class ModuleScreens {
     private void management() {
         var content = app.page("Administration", "Users, role assignments, security history and database backups.");
         app.run(() -> b.auth().listUsers(s), users -> {
+            var userLabels = new HashMap<Long, String>();
+            for (var u : users)
+                userLabels.put(u.id(), "#" + u.id() + " · " + u.username());
             var list = table(users, col("User", u -> "#" + u.id() + " · " + u.username()),
                     col("Status", u -> u.active() ? "Active" : "Inactive"), col("Roles", u -> u.roles().stream()
                             .map(Display::role).sorted().collect(java.util.stream.Collectors.joining(", "))));
@@ -1291,9 +1294,13 @@ final class ModuleScreens {
                             }, () -> app.navigate("Administration"))),
                             action("Create backup", Permission.MANAGE_BACKUPS, this::backup)), panel("Users", list));
             app.run(() -> all((l, o) -> b.reports().securityAudit(s, l, o)), events -> content.getChildren()
-                    .add(panel("Security history", table(events, col("Event", e -> Display.audit(e.eventType())), col(
-                            "Time (TRT)",
-                            e -> Display.time(java.time.Instant.ofEpochMilli(e.occurredAtMillis()).toString()))))));
+                    .add(panel("Security history", table(events,
+                            col("Audit", e -> "#" + e.id()),
+                            col("Event", e -> Display.audit(e.eventType())),
+                            col("Actor", e -> e.actorUserId() == null ? "—" : userLabels.getOrDefault(e.actorUserId(), "#" + e.actorUserId())),
+                            col("Target user", e -> e.subjectUserId() == null ? "—" : userLabels.getOrDefault(e.subjectUserId(), "#" + e.subjectUserId())),
+                            col("Time (UTC+3)",
+                                    e -> Display.time(java.time.Instant.ofEpochMilli(e.occurredAtMillis()).toString()))))));
         });
     }
 

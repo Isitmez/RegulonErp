@@ -100,9 +100,9 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
   1. Giriş yapmış herhangi bir kullanıcının sol menüdeki **`Change password`** butonu üzerinden mevcut parolasını doğrulayarak kendi parolasını değiştirmesi (`AuthService.changePassword`, `PASSWORD_CHANGED` güvenlik denetimi kaydıyla) sağlandı.
   2. Yöneticinin **Administration** ekranındaki **`Reset password / unlock`** butonu üzerinden seçili kullanıcının parolasını sıfırlaması, kilitlenmeyi (`failed_attempts` / `locked_until`) kaldırması ve aktif oturumlarını düşürmesi (`AuthService.resetPassword`, `PASSWORD_RESET` güvenlik denetimi kaydıyla) sağlandı.
 
-### 3.4. İşlem Geçmişi (Activity History) ve Güvenlik Denetimi Eksikleri
-- **Fason İş Açılışının Kaydedilmemesi:** `SubcontractService.create` (`SubcontractService.java` satır 26–38) çağrıldığında `ActivityRepository.record` çağrılmadığı için yeni fason iş emri oluşturulması Activity History'ye düşmüyor.
-- **Güvenlik Geçmişi Detayları (`SecurityAuditEvent.java`):** `security_audit` tablosunda `actor_user_id` ve `subject_user_id` sütunları tutulmasına rağmen `ReportingRepository.securityAudit` ve Yönetim ekranındaki tablo yalnızca olay türünü (`event_type`) ve zamanı gösteriyor; işlemi yapan ve etkilenen kullanıcı adlarını göstermiyor.
+### 3.4. [Tamamlandı] İşlem Geçmişi (Activity History) ve Güvenlik Denetimi Eksikleri
+- **Fason İş Açılışının Kaydedilmesi (`SubcontractService.java`):** `SubcontractService.create` içine `ActivityRepository.record(..., "Subcontracting", "CREATED", ...)` çağrısı eklenerek yeni fason iş emirlerinin işlem geçmişine düşmesi sağlandı.
+- **Güvenlik Geçmişi Detayları (`ModuleScreens.java`):** **Administration → Security history** tablosuna denetim kaydı numarası (`#ID`), işlemi yapan kullanıcı (`Actor`: `#ID · username`) ve etkilenen hedef kullanıcı (`Target user`: `#ID · username`) sütunları eklendi.
 
 ---
 
