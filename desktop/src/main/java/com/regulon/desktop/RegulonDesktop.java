@@ -350,19 +350,45 @@ public final class RegulonDesktop extends Application {
         });
     }
 
+    private record ProductionDetail(com.regulon.production.domain.ProductionWip wip,
+            List<com.regulon.production.domain.ProductionHistory> history) {
+    }
+
     private void productions(int offset) {
         var content = page("Production Planning", "Planned quantities and recorded cutting, sewing and quality results.");
         run(() -> queries.productions(session, offset), rows -> {
-            var table = table(rows, col("Production order", r -> r.order().productionNumber()),
+            var table = table(rows, col("Production order", r -> "#" + r.order().id() + " · " + r.order().productionNumber()),
                     col("Stage", r -> Display.status(r.order().status())), col("Planned", r -> Display.number(r.order().quantity())),
                     col("Cut", r -> Display.number(r.overview().cutCompleted())), col("Sewn", r -> Display.number(r.overview().sewingCompleted())),
                     col("Quality approved", r -> Display.number(r.overview().qualityAccepted())),
                     col("Planned end", r -> r.order().plannedEnd().toString()));
+            var detailBox = new VBox(14);
+            table.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                detailBox.getChildren().clear();
+                if (selected == null) return;
+                run(() -> new ProductionDetail(
+                        backend.production().wip(session, selected.order().id()),
+                        backend.production().history(session, selected.order().id())), detail -> {
+                    var wip = detail.wip();
+                    var wipSummary = panel("Work-in-progress (WIP) - #" + selected.order().id() + " · " + selected.order().productionNumber(),
+                            label("Cutting pending: " + Display.number(wip.cuttingPending())
+                                    + " · Awaiting sewing: " + Display.number(wip.awaitingSewing())
+                                    + " · Sewing pending: " + Display.number(wip.sewingPending())
+                                    + " · Sewing rejected: " + Display.number(wip.sewingRejected())
+                                    + " · Quality pending: " + Display.number(wip.qualityPending()), "muted"));
+                    var historyTable = table(detail.history(),
+                            col("Entry", h -> "#" + h.id()),
+                            col("Previous stage", h -> h.fromStatus() == null ? "—" : Display.status(h.fromStatus())),
+                            col("New stage", h -> Display.status(h.toStatus())),
+                            col("Time (UTC+3)", h -> Display.time(h.occurredAt())));
+                    detailBox.getChildren().setAll(wipSummary, panel("Production stage history", historyTable));
+                });
+            });
             var previous = button("Previous", "secondary", () -> { viewVersion++; productions(offset - DesktopQueries.PAGE_SIZE); });
             var next = button("Next", "secondary", () -> { viewVersion++; productions(offset + DesktopQueries.PAGE_SIZE); });
             previous.setDisable(offset == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
             content.getChildren().addAll(modules.productionActions(table), panel("Production orders", table), new HBox(12, previous, next),
-                    note("Check completed inspections alongside the quality stage; the stage label alone does not confirm completion."));
+                    detailBox, note("Check completed inspections alongside the quality stage; the stage label alone does not confirm completion."));
         });
     }
 
@@ -389,7 +415,7 @@ public final class RegulonDesktop extends Application {
 
     private void loadBalances(Warehouse warehouse, int offset, VBox target) {
         run(() -> backend.reports().inventoryBalances(session, warehouse.id(), 50, offset), rows -> {
-            var table = table(rows, col("Material code", InventoryBalance::materialCode), col("Material", InventoryBalance::materialName),
+            var table = table(rows, col("Material code", r -> "#" + r.materialId() + " · " + r.materialCode()), col("Material", InventoryBalance::materialName),
                     col("Unit", r -> switch(r.unit()) { case METER -> "Meter"; case PIECE -> "Piece"; case KILOGRAM -> "Kilogram"; }),
                     col("On hand", r -> Display.quantity(r.physicalQuantity())), col("Reserved", r -> Display.quantity(r.reservedQuantity())),
                     col("Available", r -> Display.quantity(r.availableQuantity())));
@@ -397,7 +423,9 @@ public final class RegulonDesktop extends Application {
             var next = button("Next", "secondary", () -> loadBalances(warehouse, offset + 50, target));
             previous.setDisable(offset == 0); next.setDisable(rows.size() < 50);
             var receipt = button("+ Receive material", "primary", () -> modules.receiveStock(warehouse)); receipt.setVisible(can(Permission.MANAGE_INVENTORY)); receipt.setManaged(can(Permission.MANAGE_INVENTORY));
-            target.getChildren().setAll(new HBox(12, receipt, button("Lots and rolls", "secondary", () -> modules.showLots(warehouse))), panel(warehouse.name(), table), new HBox(12, previous, next));
+            var lowStockBox = new VBox(12);
+            var lowStockBtn = button("Low-stock check", "secondary", () -> modules.checkLowStock(warehouse, lowStockBox));
+            target.getChildren().setAll(new HBox(12, receipt, button("Lots and rolls", "secondary", () -> modules.showLots(warehouse)), lowStockBtn), panel(warehouse.name(), table), new HBox(12, previous, next), lowStockBox);
         });
     }
 

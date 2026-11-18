@@ -500,25 +500,124 @@ final class ModuleScreens {
                         }));
     }
 
+    private record LowStockRow(StockBalance balance, Material material) {
+    }
+
+    void checkLowStock(Warehouse warehouse, VBox target) {
+        edit(form("Low-stock check - " + warehouse.name())
+                .text("threshold", "Available quantity threshold (material base unit)", "10"), data -> {
+                    long threshold = data.fixed("threshold");
+                    app.run(() -> {
+                        var rows = new ArrayList<LowStockRow>();
+                        for (var bal : all((l, o) -> b.inventory().lowStock(s, warehouse.id(), threshold, l, o))) {
+                            rows.add(new LowStockRow(bal, b.materials().get(s, bal.materialId())));
+                        }
+                        return rows;
+                    }, rows -> {
+                        var lowTable = table(rows,
+                                col("Material", r -> "#" + r.material().id() + " · " + r.material().code() + " - " + r.material().name()),
+                                col("Unit", r -> Display.unit(r.material().unit())),
+                                col("On hand", r -> Display.quantity(r.balance().physicalQuantity())),
+                                col("Reserved", r -> Display.quantity(r.balance().reservedQuantity())),
+                                col("Available", r -> Display.quantity(r.balance().availableQuantity())));
+                        target.getChildren().setAll(panel("Low-stock materials (≤ " + Display.quantity(threshold) + ")", lowTable));
+                    });
+                });
+    }
+
+    private record LotsViewData(List<StockLot> lots, Map<Long, Material> materials) {
+    }
+
+    private record LotHistoryData(List<StockMovement> movements, List<StockReservation> reservations) {
+    }
+
     void showLots(Warehouse warehouse) {
-        var content = app.page("Lots & Rolls", warehouse.name() + " - Recorded material stock");
+        var content = app.page("Lots & Rolls", warehouse.name() + " - Recorded material stock, consumption and reservations");
         content.getChildren()
                 .add(button("← Back to warehouse balances", "secondary", () -> app.navigate("Inventory & Warehouses")));
-        app.run(() -> all((limit, offset) -> b.inventory().lots(s, warehouse.id(), limit, offset)), lots -> {
-            var list = table(lots, col("Lot", StockLot::lotCode), col("Roll", StockLot::rollCode),
+        app.run(() -> {
+            var lots = all((limit, offset) -> b.inventory().lots(s, warehouse.id(), limit, offset));
+            var matMap = new HashMap<Long, Material>();
+            for (var m : materials()) matMap.put(m.id(), m);
+            return new LotsViewData(lots, matMap);
+        }, viewData -> {
+            var list = table(viewData.lots(),
+                    col("Lot", l -> "#" + l.id() + " · " + l.lotCode()),
+                    col("Material", l -> viewData.materials().containsKey(l.materialId())
+                            ? "#" + l.materialId() + " · " + viewData.materials().get(l.materialId()).code() + " - " + viewData.materials().get(l.materialId()).name()
+                            : "#" + l.materialId()),
+                    col("Roll", StockLot::rollCode),
                     col("On hand", l -> Display.quantity(l.physicalQuantity())),
                     col("Reserved", l -> Display.quantity(l.reservedQuantity())),
                     col("Available", l -> Display.quantity(l.availableQuantity())));
-            var history = new VBox(12);
+            var consumeBtn = selected("Consume stock", Permission.MANAGE_INVENTORY, list,
+                    l -> l.availableQuantity() > 0, l -> edit(
+                            form("Consume lot stock - #" + l.id() + " · " + l.lotCode())
+                                    .note("Available: " + Display.quantity(l.availableQuantity()))
+                                    .text("quantity", "Quantity to consume (material unit)", "1"),
+                            data -> {
+                                long qty = data.fixed("quantity");
+                                String key = operation();
+                                load(() -> b.inventory().consume(s, key, l.id(), qty), () -> showLots(warehouse));
+                            }));
+            var reserveBtn = selected("Reserve stock", Permission.RESERVE_MATERIALS, list,
+                    l -> l.availableQuantity() > 0, l -> edit(
+                            form("Reserve lot stock - #" + l.id() + " · " + l.lotCode())
+                                    .note("Available: " + Display.quantity(l.availableQuantity()))
+                                    .text("reference", "Reservation reference", "")
+                                    .text("quantity", "Quantity to reserve (material unit)", "1"),
+                            data -> {
+                                String ref = data.text("reference"), key = operation();
+                                long qty = data.fixed("quantity");
+                                load(() -> b.inventory().reserve(s, key, ref, l.id(), qty), () -> showLots(warehouse));
+                            }));
+            var history = new VBox(14);
             list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                history.getChildren().clear();
                 if (selected != null)
-                    app.run(() -> all((limit, offset) -> b.inventory().history(s, selected.id(), limit, offset)),
-                            rows -> history.getChildren().setAll(panel("Lot movements", table(rows,
-                                    col("Movement", r -> Display.stockKind(r.kind())),
-                                    col("Quantity", r -> Display.quantity(r.quantity())),
-                                    col("Time (UTC)", StockMovement::occurredAt)))));
+                    app.run(() -> {
+                        var movements = all((limit, offset) -> b.inventory().history(s, selected.id(), limit, offset));
+                        var seen = new LinkedHashSet<Long>();
+                        for (var m : movements) if (m.reservationId() != null) seen.add(m.reservationId());
+                        var reservations = new ArrayList<StockReservation>();
+                        for (long resId : seen) reservations.add(b.inventory().getReservation(s, resId));
+                        return new LotHistoryData(movements, reservations);
+                    }, lotData -> {
+                        var resTable = table(lotData.reservations(),
+                                col("Reservation", r -> "#" + r.id() + " · " + r.reference()),
+                                col("Reserved", r -> Display.quantity(r.quantity())),
+                                col("Remaining", r -> Display.quantity(r.remainingQuantity())),
+                                col("Status", StockReservation::status),
+                                col("Created (UTC+3)", r -> Display.time(r.createdAt())));
+                        var releaseBtn = selected("Release reservation", Permission.RESERVE_MATERIALS, resTable,
+                                r -> "ACTIVE".equals(r.status()) && r.remainingQuantity() > 0, r -> edit(
+                                        form("Release reservation - #" + r.id() + " · " + r.reference())
+                                                .text("quantity", "Quantity to release", Display.quantity(r.remainingQuantity())),
+                                        data -> {
+                                            long qty = data.fixed("quantity");
+                                            String key = operation();
+                                            load(() -> b.inventory().release(s, key, r.id(), qty), () -> showLots(warehouse));
+                                        }));
+                        var consumeResBtn = selected("Consume reserved", Permission.MANAGE_INVENTORY, resTable,
+                                r -> "ACTIVE".equals(r.status()) && r.remainingQuantity() > 0, r -> edit(
+                                        form("Consume reserved stock - #" + r.id() + " · " + r.reference())
+                                                .text("quantity", "Quantity to consume", Display.quantity(r.remainingQuantity())),
+                                        data -> {
+                                            long qty = data.fixed("quantity");
+                                            String key = operation();
+                                            load(() -> b.inventory().consumeReserved(s, key, r.id(), qty), () -> showLots(warehouse));
+                                        }));
+                        var movTable = table(lotData.movements(),
+                                col("Movement", r -> Display.stockKind(r.kind())),
+                                col("Quantity", r -> Display.quantity(r.quantity())),
+                                col("Reservation", r -> r.reservationId() == null ? "—" : "#" + r.reservationId()),
+                                col("Time (UTC+3)", r -> Display.time(r.occurredAt())));
+                        history.getChildren().setAll(
+                                panel("Lot reservations", tools(releaseBtn, consumeResBtn), resTable),
+                                panel("Lot movements", movTable));
+                    });
             });
-            content.getChildren().addAll(panel("Recorded lots", list), history);
+            content.getChildren().addAll(tools(consumeBtn, reserveBtn), panel("Recorded lots", list), history);
         });
     }
 
@@ -661,11 +760,25 @@ final class ModuleScreens {
         productionScope("Sewing", "Batches received from cutting and completed or rejected production quantities.",
                 (body, production) -> app
                         .run(() -> all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)), rows -> {
-                            var list = table(rows, col("Sewing no.", SewingRecord::sewingNumber),
+                            var list = table(rows, col("Sewing no.", r -> "#" + r.id() + " · " + r.sewingNumber()),
                                     col("Received", r -> Display.number(r.receivedQuantity())),
                                     col("Completed", r -> Display.number(r.completedQuantity())),
                                     col("Rejected", r -> Display.number(r.rejectedQuantity())),
                                     col("Pending", r -> Display.number(r.pendingQuantity())));
+                            var progressBox = new VBox(10);
+                            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                                progressBox.getChildren().clear();
+                                if (selected == null)
+                                    return;
+                                app.run(() -> b.sewing().history(s, selected.id()), history -> progressBox.getChildren()
+                                        .setAll(panel("Sewing progress & rejection reasons",
+                                                table(history, col("Entry", p -> "#" + p.id()),
+                                                        col("Completed", p -> Display.number(p.completedQuantity())),
+                                                        col("Rejected", p -> Display.number(p.rejectedQuantity())),
+                                                        col("Rejection reason",
+                                                                p -> Objects.toString(p.rejectionReason(), "—")),
+                                                        col("Time (UTC+3)", p -> Display.time(p.occurredAt()))))));
+                            });
                             body.getChildren().setAll(tools(action("+ Receive from cutting",
                                     Permission.MANAGE_PRODUCTION,
                                     () -> app.run(() -> all(
@@ -698,7 +811,7 @@ final class ModuleScreens {
                                                                 completed, rejected, reason),
                                                                 () -> app.navigate("Sewing"));
                                                     }))),
-                                    panel("Sewing records", list));
+                                    panel("Sewing records", list), progressBox);
                         }));
     }
 
@@ -710,11 +823,30 @@ final class ModuleScreens {
                 "Inspection records, acceptance decisions and finished goods ready for shipment.",
                 (body, production) -> app.run(
                         () -> all((limit, offset) -> b.quality().list(s, production.id(), limit, offset)), rows -> {
-                            var list = table(rows, col("Inspection", QualityInspection::inspectionNumber),
+                            var list = table(rows, col("Inspection", r -> "#" + r.id() + " · " + r.inspectionNumber()),
                                     col("Inspected", r -> Display.number(r.inspectedQuantity())),
                                     col("Accepted", r -> Display.number(r.acceptedQuantity())),
                                     col("Rejected", r -> Display.number(r.rejectedQuantity())),
                                     col("Pending", r -> Display.number(r.pendingQuantity())));
+                            var decisionBox = new VBox(10);
+                            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                                decisionBox.getChildren().clear();
+                                if (selected == null)
+                                    return;
+                                app.run(() -> b.quality().history(s, selected.id()),
+                                        decisions -> decisionBox.getChildren()
+                                                .setAll(panel("Quality decisions & rejection reasons",
+                                                        table(decisions, col("Decision", d -> "#" + d.id()),
+                                                                col("Accepted",
+                                                                        d -> Display.number(d.acceptedQuantity())),
+                                                                col("Rejected",
+                                                                        d -> Display.number(d.rejectedQuantity())),
+                                                                col("Rejection reason",
+                                                                        d -> Objects.toString(d.rejectionReason(),
+                                                                                "—")),
+                                                                col("Time (UTC+3)",
+                                                                        d -> Display.time(d.occurredAt()))))));
+                            });
                             body.getChildren().setAll(tools(action("+ Create inspection", Permission.MANAGE_QUALITY,
                                     () -> app.run(() -> new InspectionOptions(
                                             all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)),
@@ -750,9 +882,14 @@ final class ModuleScreens {
                                                                 rejected, reason),
                                                                 () -> app.navigate("Quality Control"));
                                                     }))),
-                                    panel("Quality inspections", list),
+                                    panel("Quality inspections", list), decisionBox,
                                     note("Only accepted and available finished goods can be added to shipments."));
                         }));
+    }
+
+    private record CostDetails(com.regulon.costing.domain.CostEstimate estimate,
+            com.regulon.costing.domain.MaterialCostPosting materialPosting,
+            List<com.regulon.costing.domain.OperationCost> operations, Map<Long, Material> materials) {
     }
 
     private void costing() {
@@ -786,12 +923,55 @@ final class ModuleScreens {
                                                             }))),
                                     note("Material cost " + (summary.materialCostsRecorded() ? "recorded."
                                             : "has not been recorded; the displayed amount may not represent the full cost.")));
-                    app.run(() -> b.costing().operationHistory(s, production.id()),
-                            history -> body.getChildren()
-                                    .add(panel("Operation costs",
-                                            table(history, col("Description", r -> r.description()),
-                                                    col("Amount", r -> Display.money(r.amountMinor())),
-                                                    col("Time (UTC)", r -> r.occurredAt())))));
+                    app.run(() -> {
+                        var est = summary.estimateRecorded() ? b.costing().getEstimate(s, production.id()) : null;
+                        var matPost = summary.materialCostsRecorded()
+                                ? b.costing().getMaterialPosting(s, production.id())
+                                : null;
+                        var ops = b.costing().operationHistory(s, production.id());
+                        var matMap = new HashMap<Long, Material>();
+                        for (var m : materials())
+                            matMap.put(m.id(), m);
+                        return new CostDetails(est, matPost, ops, matMap);
+                    }, details -> {
+                        if (details.estimate() != null) {
+                            body.getChildren().add(panel("Cost estimate breakdown",
+                                    note("Estimated material total: "
+                                            + Display.money(details.estimate().materialTotalMinor())
+                                            + " · Estimated operation total: "
+                                            + Display.money(details.estimate().operationTotalMinor())),
+                                    table(details.estimate().materials(),
+                                            col("Material",
+                                                    l -> details.materials().containsKey(l.materialId())
+                                                            ? "#" + l.materialId() + " · "
+                                                                    + details.materials().get(l.materialId()).code()
+                                                                    + " - "
+                                                                    + details.materials().get(l.materialId()).name()
+                                                            : "#" + l.materialId()),
+                                            col("Planned qty", l -> Display.quantity(l.quantity())),
+                                            col("Unit cost", l -> Display.money(l.unitCostMinor())),
+                                            col("Estimated total", l -> Display.money(l.totalMinor())))));
+                        }
+                        if (details.materialPosting() != null) {
+                            body.getChildren().add(panel("Actual material cost lines",
+                                    table(details.materialPosting().materials(),
+                                            col("Material",
+                                                    l -> details.materials().containsKey(l.materialId())
+                                                            ? "#" + l.materialId() + " · "
+                                                                    + details.materials().get(l.materialId()).code()
+                                                                    + " - "
+                                                                    + details.materials().get(l.materialId()).name()
+                                                            : "#" + l.materialId()),
+                                            col("Gross qty", l -> Display.quantity(l.quantity())),
+                                            col("Unit cost", l -> Display.money(l.unitCostMinor())),
+                                            col("Actual total", l -> Display.money(l.totalMinor())))));
+                        }
+                        body.getChildren()
+                                .add(panel("Operation costs",
+                                        table(details.operations(), col("Description", r -> r.description()),
+                                                col("Amount", r -> Display.money(r.amountMinor())),
+                                                col("Time (UTC+3)", r -> Display.time(r.occurredAt())))));
+                    });
                 }));
     }
 

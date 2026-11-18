@@ -66,16 +66,16 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
 - **Sevkiyat (`ShipmentService.java` / `ModuleScreens.java`):**
   - Taslak sevkiyatların kalemler paneline `Edit item quantity` (`ShipmentService.updateItem`) ve `Remove item` (`ShipmentService.removeItem`) butonları eklendi.
 
-### 2.3. Üretim, Dikim, Kalite ve Maliyet Detay Görünümleri
-- **Dikim İlerleme Geçmişi ve Ret Nedenleri (`SewingService.history`):** Kısmi dikim kayıtlarının geçmişi ve girilen `rejectionReason` (ret gerekçesi) veritabanında tutuluyor ancak Dikim ekranında (`ModuleScreens.java` satır 310–322) seçili dikim kaydının alt geçmiş tablosu gösterilmiyor.
-- **Kalite Karar Geçmişi ve Ret Nedenleri (`QualityService.history`):** Kalite kontrol kararlarının geçmişi ve ret nedenleri (`rejectionReason`) Kalite ekranında (`ModuleScreens.java` satır 326–339) detay tablosu olarak gösterilmiyor.
-- **Malzeme Bazlı Maliyet Kırılımı (`CostingService.getEstimate` & `getMaterialPosting`):** Tahmini ve gerçekleşen malzeme maliyetleri kalem bazında (`MaterialCostLine`) kaydediliyor, fakat Costing ekranında (`ModuleScreens.java` satır 341–354) yalnızca toplam tutar ve operasyon maliyetleri gösteriliyor; malzeme maliyet satırları tablosu yok.
-- **Üretim Yarı Mamul (WIP) ve Durum Geçmişi (`ProductionService.wip` & `history`):** Üretim planlama ekranında seçili üretim emrinin aşama geçiş geçmişi ve WIP özeti gösterilmiyor.
+### 2.3. [Tamamlandı] Üretim, Dikim, Kalite ve Maliyet Detay Görünümleri
+- **Dikim İlerleme Geçmişi ve Ret Nedenleri (`SewingService.history` / `ModuleScreens.java`):** Dikim ekranında bir kayıt seçildiğinde kısmi ilerlemeleri ve `rejectionReason` (ret gerekçesi) alanını gösteren **Sewing progress & rejection reasons** alt tablosu eklendi.
+- **Kalite Karar Geçmişi ve Ret Nedenleri (`QualityService.history` / `ModuleScreens.java`):** Kalite kontrol ekranında bir denetim seçildiğinde verilen kararları ve ret gerekçelerini gösteren **Quality decisions & rejection reasons** alt tablosu eklendi.
+- **Malzeme Bazlı Maliyet Kırılımı (`CostingService.getEstimate` & `getMaterialPosting` / `ModuleScreens.java`):** Costing ekranına tahmini (**Cost estimate breakdown**) ve gerçekleşen (**Actual material cost lines**) malzeme bazlı birim/toplam maliyet satırları tabloları eklendi.
+- **Üretim Yarı Mamul (WIP) ve Durum Geçmişi (`ProductionService.wip` & `history` / `RegulonDesktop.java`):** Üretim Planlama ekranında seçili üretim emri için **Work-in-progress (WIP)** özeti ve **Production stage history** aşama geçiş geçmişi tablosu eklendi.
 
-### 2.4. Kritik Stok Uyarısı (Low Stock) ve Stok Rezervasyon/Tüketim Araçları
-- **Konum:** `StockService.java` (satır 73–85)
-- **Mevcut Backend Metotları:** `lowStock`, `consume`, `reserve`, `release`, `consumeReserved`
-- **Sorun:** Depo ekranında yalnızca malzeme girişi (`receipt`) ve lot hareket geçmişi var; kritik stok altındaki malzemeleri filtreleme (`lowStock`) veya manuel stok düşümü/rezervasyon yönetimi arayüzde yer almıyor.
+### 2.4. [Tamamlandı] Kritik Stok Uyarısı (Low Stock) ve Stok Rezervasyon/Tüketim Araçları
+- **Konum:** `StockService.java`, `RegulonDesktop.java`, `ModuleScreens.java` ve `Display.java`
+- **Bağlanan Backend Metotları:** `lowStock`, `consume`, `reserve`, `release`, `consumeReserved`, `getReservation`
+- **Durum:** Depo bakiyeleri ekranına eşik değere göre kritik stok sorgulayan **Low-stock check** aracı eklendi; **Lots & Rolls** ekranına malzeme sütunu, seçili lot üzerinde manuel stok tüketimi (`Consume stock`), stok rezervasyonu (`Reserve stock`), lot rezervasyon listesi (`Lot reservations`) ve aktif rezervasyonu serbest bırakma (`Release reservation`) / tüketme (`Consume reserved`) aksiyonları eklendi.
 
 ---
 

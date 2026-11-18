@@ -52,7 +52,7 @@ final class Display {
         return switch (role) { case ADMIN -> "Administrator"; case PRODUCTION_MANAGER -> "Production manager"; case INVENTORY_MANAGER -> "Inventory manager"; case PURCHASING_STAFF -> "Purchasing staff"; case QUALITY_INSPECTOR -> "Quality inspector"; case VIEWER -> "Viewer"; };
     }
     static String stockKind(String kind) {
-        return switch (kind) { case "RECEIPT" -> "Receipt"; case "CONSUMPTION" -> "Consumption"; case "RESERVATION" -> "Reservation"; case "RELEASE" -> "Release"; case "RESERVED_CONSUMPTION" -> "Reserved consumption"; default -> kind; };
+        return switch (kind) { case "RECEIPT" -> "Receipt"; case "CONSUMPTION" -> "Consumption"; case "RESERVE", "RESERVATION" -> "Reservation"; case "RELEASE" -> "Release"; case "RESERVATION_CONSUMPTION", "RESERVED_CONSUMPTION" -> "Reserved consumption"; default -> kind; };
     }
     static String time(String utc) {
         try { return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(java.time.ZoneId.of("Europe/Istanbul")).format(java.time.Instant.parse(utc)); }
