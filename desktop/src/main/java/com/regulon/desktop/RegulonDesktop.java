@@ -129,8 +129,8 @@ public final class RegulonDesktop extends Application {
             password.clear(); repeat.clear();
             repeat.setVisible(example || first); repeat.setManaged(example || first);
             submit.setText(example ? "Create demo workspace" : first ? "Create administrator account" : "Sign in");
-            hint.setText(example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12?128 characters."
-                    : first ? "For the first administrator account only. Choose a password with 12?128 characters."
+            hint.setText(example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12–128 characters."
+                    : first ? "For the first administrator account only. Choose a password with 12–128 characters."
                     : "Enter your existing username and password.");
             message.setText("");
         });
@@ -164,7 +164,7 @@ public final class RegulonDesktop extends Application {
         nav.getChildren().addAll(navScroll, new Separator(), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption"),
                 button("Sign out", "nav-button", this::logout));
         shell.setLeft(nav);
-        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module?"); jump.setPrefWidth(240);
+        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module…"); jump.setPrefWidth(240);
         jump.getItems().setAll(navigation.stream().map(Button::getText).toList());
         jump.setOnAction(event -> { if (jump.getValue() != null) navigate(jump.getValue()); });
         var topSpace = new Region(); HBox.setHgrow(topSpace, Priority.ALWAYS);
@@ -220,7 +220,7 @@ public final class RegulonDesktop extends Application {
                     workspaceCount("Production order", data.productions(), "Production Planning"), workspaceCount("Warehouse", data.warehouses(), "Inventory & Warehouses"));
             counts.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
             var recent = orderTable(); recent.setId("dashboard-orders"); recent.setPrefHeight(300); recent.setMinHeight(180);
-            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers?"); HBox.setHgrow(search, Priority.ALWAYS);
+            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers…"); HBox.setHgrow(search, Priority.ALWAYS);
             var activeOnly = new ToggleButton("Open orders only"); activeOnly.setId("dashboard-active");
             var inspector = new VBox(12); inspector.getStyleClass().add("order-inspector");
             var open = button("Open order details  ->", "secondary", () -> orderDetail(recent.getSelectionModel().getSelectedItem().order().id()));
@@ -273,7 +273,7 @@ public final class RegulonDesktop extends Application {
     }
     private void orders() {
         var content = page("Orders", "Search by order number and status; select a row to view its details.");
-        var term = new TextField(); term.setPromptText("Search order number?"); HBox.setHgrow(term, Priority.ALWAYS);
+        var term = new TextField(); term.setPromptText("Search order number…"); HBox.setHgrow(term, Priority.ALWAYS);
         var status = new ComboBox<OrderStatus>(); status.getItems().add(null); status.getItems().addAll(OrderStatus.values());
         status.setConverter(new StringConverter<>() {
             @Override public String toString(OrderStatus value) { return value == null ? "All statuses" : Display.status(value); }
@@ -309,7 +309,7 @@ public final class RegulonDesktop extends Application {
         navigation.forEach(b -> { b.getStyleClass().remove("nav-active"); if (b.getText().equals(section)) b.getStyleClass().add("nav-active"); });
         viewVersion++;
         var content = page("Order Details", "Review order lines, costs and shipments in one place.");
-        content.getChildren().add(button("? Back to orders", "secondary", () -> navigate("Orders")));
+        content.getChildren().add(button("← Back to orders", "secondary", () -> navigate("Orders")));
         run(() -> queries.detail(session, id), detail -> {
             var identity = new HBox(16); identity.setAlignment(Pos.CENTER_LEFT); identity.getStyleClass().add("identity-bar");
             if (!detail.lines().isEmpty()) { var first = detail.lines().getFirst(); identity.getChildren().add(images.thumbnail(first.productId(), first.productCode(), 64)); }

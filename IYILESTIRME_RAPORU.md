@@ -28,12 +28,12 @@ Mevcut işleyişte kullanıcı ekranına doğrudan hatalı veya eksik yansıyan,
 - **Sorun:** `NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US"))` kullanıldığı ve `Currency.getInstance("TRY")` atanmadığı için tüm TRY tutarları ekranda **`$` (ABD Doları)** sembolüyle gösteriliyordu.
 - **Durum:** Para birimi biçimlendiricisine `Currency.getInstance("TRY")` ve `₺` sembolü tanımlanarak düzeltildi.
 
-### 1.2. Arayüz Metinlerinde Karakter Kodlama (`?`) Bozuklukları
+### 1.2. [Tamamlandı] Arayüz Metinlerinde Karakter Kodlama (`?`) Bozuklukları
 - **Konumlar:**
-  - `desktop/src/main/java/com/regulon/desktop/RegulonDesktop.java` (satır 132–133: `12?128 characters`, satır 167: `Jump to module?`, satır 223: `Search orders or customers?`, satır 276: `Search order number?`, satır 312: `? Back to orders`)
-  - `desktop/src/main/java/com/regulon/desktop/ModuleScreens.java` (satır 90: `Select?`, satır 248: `? Back to warehouse balances`, satır 432: `Password (12?128 characters)`)
-- **Sorun:** Tire (`–`), üç nokta (`…`) ve sol ok (`←`) karakterleri kaynak kodda `?` olarak bozulmuş durumda.
-- **Yapılacak:** Tüm bozuk `?` karakterleri doğru Unicode karşılıklarıyla (`–`, `...`, `←`) güncellenmeli.
+  - `desktop/src/main/java/com/regulon/desktop/RegulonDesktop.java` (satır 132–133: `12–128 characters`, satır 167: `Jump to module…`, satır 223: `Search orders or customers…`, satır 276: `Search order number…`, satır 312: `← Back to orders`)
+  - `desktop/src/main/java/com/regulon/desktop/ModuleScreens.java` (satır 90: `Select…`, satır 248: `← Back to warehouse balances`, satır 432: `Password (12–128 characters)`)
+- **Sorun:** Tire (`–`), üç nokta (`…`) ve sol ok (`←`) karakterleri kaynak kodda `?` olarak bozulmuş durumdaydı.
+- **Durum:** Tüm bozuk `?` karakterleri orijinal Unicode karşılıklarıyla (`–`, `…`, `←`) güncellendi.
 
 ### 1.3. Tablolarda Kayıt/Kullanıcı Adı Yerine Ham `ID` Gösterilen Alanlar
 - **Warehouse Transfers (`TransferSubcontractScreens.java` satır 37):** `Source lot` sütunu yalnızca `sourceLotId` numarasını gösteriyor; kaynak depo adı, malzeme kodu ve lot/rulo bilgisi gösterilmeli.

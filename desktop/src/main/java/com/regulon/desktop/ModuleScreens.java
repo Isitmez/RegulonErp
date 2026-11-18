@@ -87,7 +87,7 @@ final class ModuleScreens {
     }
     private static String productionTitle(ProductionOrder order) { return order.productionNumber() + " · " + order.quantity() + " units - " + Display.status(order.status()); }
     private <T> ComboBox<T> picker(List<T> values, Function<T, String> display) {
-        var combo = new ComboBox<T>(FXCollections.observableArrayList(values)); combo.setConverter(converter(display)); combo.setPromptText("Select?"); combo.setMaxWidth(Double.MAX_VALUE); return combo;
+        var combo = new ComboBox<T>(FXCollections.observableArrayList(values)); combo.setConverter(converter(display)); combo.setPromptText("Select…"); combo.setMaxWidth(Double.MAX_VALUE); return combo;
     }
     private void productionScope(String title, String description, BiConsumer<VBox, ProductionOrder> draw) {
         var content = app.page(title, description); var body = new VBox(16);
@@ -245,7 +245,7 @@ final class ModuleScreens {
     }
     void showLots(Warehouse warehouse) {
         var content = app.page("Lots & Rolls", warehouse.name() + " - Recorded material stock");
-        content.getChildren().add(button("? Back to warehouse balances", "secondary", () -> app.navigate("Inventory & Warehouses")));
+        content.getChildren().add(button("← Back to warehouse balances", "secondary", () -> app.navigate("Inventory & Warehouses")));
         app.run(() -> all((limit, offset) -> b.inventory().lots(s, warehouse.id(), limit, offset)), lots -> {
             var list = table(lots, col("Lot", StockLot::lotCode), col("Roll", StockLot::rollCode), col("On hand", l -> Display.quantity(l.physicalQuantity())), col("Reserved", l -> Display.quantity(l.reservedQuantity())), col("Available", l -> Display.quantity(l.availableQuantity())));
             var history = new VBox(12);
@@ -429,7 +429,7 @@ final class ModuleScreens {
     private EntryForm roleFields(EntryForm f, Set<Role> current) { for (var role : Role.values()) f.check(role.name(), Display.role(role), current.contains(role)); return f; }
     private Set<Role> roles(EntryForm.Values data) { var roles = EnumSet.noneOf(Role.class); for (var role : Role.values()) if (data.checked(role.name())) roles.add(role); return Set.copyOf(roles); }
     private void createUser() {
-        edit(roleFields(form("Create user").text("username", "Username", "").secret("password", "Password (12?128 characters)"), Set.of(Role.VIEWER)), data -> {
+        edit(roleFields(form("Create user").text("username", "Username", "").secret("password", "Password (12–128 characters)"), Set.of(Role.VIEWER)), data -> {
             String username = data.text("username"); char[] secret = data.secret("password"); var roles = roles(data);
             load(() -> { try { return b.auth().createUser(s, username, secret, roles); } finally { Arrays.fill(secret, '\0'); } }, () -> app.navigate("Administration"));
         });
