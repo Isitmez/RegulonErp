@@ -152,7 +152,7 @@ public final class ErpDemo {
         long waste=backend.cutting().get(admin,mediumCut.id()).consumptions().stream().mapToLong(item->item.wasteQty()).sum()
                 +backend.cutting().get(admin,largeCut.id()).consumptions().stream().mapToLong(item->item.wasteQty()).sum();
 
-        populateExtendedModules(backend,admin,product.id(),order.id(),mediumLine.id(),mediumBom.id(),
+        populateExtendedModules(backend,admin,customer.id(),product.id(),medium.id(),order.id(),mediumBom.id(),
                 supplier.id(),warehouse.id(),posted,start);
 
         return new DemoResult(customer.id(),order.id(),fabric.id(),warehouse.id(),purchase.id(),purchaseLine.id(),
@@ -166,8 +166,8 @@ public final class ErpDemo {
                 balance.physicalQuantity(),balance.reservedQuantity(),waste,costs.estimatedTotalMinor(),costs.actualTotalMinor());
     }
 
-    private static void populateExtendedModules(Backend backend,Session admin,long productId,long orderId,
-                                                long orderLineId,long bomVersionId,long supplierId,long mainWarehouseId,
+    private static void populateExtendedModules(Backend backend,Session admin,long customerId,long productId,long mediumVariantId,
+                                                long orderId,long bomVersionId,long supplierId,long mainWarehouseId,
                                                 com.regulon.shipment.domain.Shipment postedShipment,LocalDate start) {
         var collection=backend.collections().createCollection(admin,"DEMO-SS26","Spring / Summer Essentials","SS26");
         backend.collections().createModel(admin,"DEMO-MDL-TEE","Crew-Neck Basic Tee Model",collection.id(),productId,
@@ -196,7 +196,10 @@ public final class ErpDemo {
         var transitTransfer=backend.transfers().create(admin,"DEMO-TRF-02",labelLot.id(),atelierWarehouse.id(),100_000);
         backend.transfers().dispatch(admin,transitTransfer.id());
 
-        var subProduction=backend.production().create(admin,"DEMO-PROD-SUB",orderLineId,bomVersionId,20,start,start.plusDays(5));
+        var subOrder=backend.orders().create(admin,"DEMO-SO-SUB",customerId);
+        var subOrderLine=backend.orders().addLine(admin,subOrder.id(),mediumVariantId,20);
+        backend.orders().confirm(admin,subOrder.id());
+        var subProduction=backend.production().create(admin,"DEMO-PROD-SUB",subOrderLine.id(),bomVersionId,20,start,start.plusDays(5));
         backend.production().start(admin,subProduction.id());
         var extraFabricLot=backend.inventory().receipt(admin,"DEMO-SUB-FABRIC-RECEIPT",
                 backend.production().materials(admin,subProduction.id()).getFirst().materialId(),

@@ -87,7 +87,7 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
   - **Model & Collections** (`DEMO-SS26` koleksiyonu ve `DEMO-MDL-TEE` model kartı)
   - **Warehouse Transfers** (`DEMO-ATELIER` ikincil deposu, `DEMO-TRF-01` tamamlanmış ve `DEMO-TRF-02` yolda transfer)
   - **Returns & Rework** (`DEMO-RET-01` iade, tamir, kalite serbest bırakma ve `DEMO-REP-01` değişim sevkiyatı)
-  - **Subcontracting** (`DEMO-PROD-SUB` 20 adetlik ek üretim, `DEMO-SUB-01` fason iş emri, dikim bağlantısı, teslim alma ve maliyet kaydı)
+  - **Subcontracting** (`DEMO-SO-SUB` ek siparişi, `DEMO-PROD-SUB` 20 adetlik ek üretim, `DEMO-SUB-01` fason iş emri, dikim bağlantısı, teslim alma ve maliyet kaydı)
   - **Delivery Tracking & Order Schedule** (Sipariş teslim tarihi ve `DEMO-SHIP-480` teslimat onayı)
 
 ### 3.2. Ürün Varyantı Düzenleme ve Reçete (BOM) İçeriği Görüntüleme
