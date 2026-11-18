@@ -78,6 +78,17 @@ public final class SecurityRepository {
         }
     }
 
+    public void updatePassword(Connection connection, long id, String passwordHash, boolean incrementSecurityVersion) throws SQLException {
+        String sql = incrementSecurityVersion
+                ? "UPDATE users SET password_hash=?,failed_attempts=0,locked_until=NULL,security_version=security_version+1 WHERE id=?"
+                : "UPDATE users SET password_hash=?,failed_attempts=0,locked_until=NULL WHERE id=?";
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setString(1, passwordHash);
+            statement.setLong(2, id);
+            statement.executeUpdate();
+        }
+    }
+
     public long activeAdministratorCount(Connection connection) throws SQLException {
         try (var statement = connection.prepareStatement("""
                 SELECT count(*) FROM users u JOIN user_roles r ON r.user_id=u.id

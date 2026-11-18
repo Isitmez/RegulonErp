@@ -162,6 +162,7 @@ public final class RegulonDesktop extends Application {
         }
         var navScroll = new ScrollPane(items); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
         nav.getChildren().addAll(navScroll, new Separator(), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption"),
+                button("Change password", "nav-button", () -> modules.changeOwnPassword()),
                 button("Sign out", "nav-button", this::logout));
         shell.setLeft(nav);
         var jump = new ComboBox<String>(); jump.setPromptText("Jump to module…"); jump.setPrefWidth(240);

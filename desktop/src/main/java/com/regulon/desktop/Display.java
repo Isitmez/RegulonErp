@@ -61,9 +61,11 @@ final class Display {
     static String audit(String event) {
         return switch (event) {
             case "INITIAL_ADMIN_CREATED" -> "Initial administrator created"; case "LOGIN_SUCCEEDED" -> "Signed in";
-            case "LOGIN_FAILED" -> "Sign-in failed"; case "LOGOUT" -> "Signed out"; case "USER_CREATED" -> "User created";
+            case "LOGIN_FAILED" -> "Sign-in failed"; case "ACCOUNT_LOCKED" -> "Account locked";
+            case "LOGOUT" -> "Signed out"; case "USER_CREATED" -> "User created";
             case "ROLES_CHANGED" -> "Roles changed"; case "USER_ACTIVATED" -> "User activated";
-            case "USER_DEACTIVATED" -> "User deactivated"; case "BACKUP_REQUESTED" -> "Backup requested";
+            case "USER_DEACTIVATED" -> "User deactivated"; case "PASSWORD_RESET" -> "Password reset / unlocked";
+            case "PASSWORD_CHANGED" -> "Password changed"; case "BACKUP_REQUESTED" -> "Backup requested";
             default -> "Security event";
         };
     }

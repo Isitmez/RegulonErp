@@ -62,13 +62,24 @@ public final class ProductService {
         });
     }
 
-    /** Variant identity is immutable; create a new variant for a different size/color. */
     public ProductVariant createVariant(Session session,long productId,String sku,String size,String color) {
         var draft = new ProductVariant(0,productId,sku,size,color);
         return transactions.inTransaction(connection -> {
             long actor=authorization.require(connection,session,Permission.MANAGE_PRODUCTS);
             products.find(connection,productId).orElseThrow(() -> missing("Product"));
             var result=variants.insert(connection,draft);record(connection,actor,"Products","VARIANT_CREATED",result.sku(),"Record #"+result.id());return result;
+        });
+    }
+
+    public ProductVariant updateVariant(Session session,long id,String sku,String size,String color) {
+        id(id);
+        return transactions.inTransaction(connection -> {
+            long actor=authorization.require(connection,session,Permission.MANAGE_PRODUCTS);
+            var existing=variants.find(connection,id).orElseThrow(() -> missing("Product variant"));
+            var updated=new ProductVariant(id,existing.productId(),sku,size,color);
+            var result=variants.update(connection,updated);
+            record(connection,actor,"Products","VARIANT_UPDATED",result.sku(),"Record #"+result.id());
+            return result;
         });
     }
 

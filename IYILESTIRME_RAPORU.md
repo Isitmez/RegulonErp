@@ -90,15 +90,15 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
   - **Subcontracting** (`DEMO-SO-SUB` ek siparişi, `DEMO-PROD-SUB` 20 adetlik ek üretim, `DEMO-SUB-01` fason iş emri, dikim bağlantısı, teslim alma ve maliyet kaydı)
   - **Delivery Tracking & Order Schedule** (Sipariş teslim tarihi ve `DEMO-SHIP-480` teslimat onayı)
 
-### 3.2. Ürün Varyantı Düzenleme ve Reçete (BOM) İçeriği Görüntüleme
-- **Varyant Güncelleme:** `ProductService.java` içinde ürün (`Product`) güncelleme metodu var fakat `ProductVariant` (SKU, beden, renk) güncelleme metodu ne backend'de ne de arayüzde mevcut.
-- **BOM Bileşenlerini Görüntüleme:** `ModuleScreens.java` (`requirements()`) ekranında mevcut BOM sürümleri seçilebiliyor ve yeni sürüm eklenebiliyor; ancak seçilen BOM sürümünün hangi malzemeden ne kadar tükettiğini (`BomVersion.components()`) doğrudan gösteren bir detay tablosu bulunmuyor.
+### 3.2. [Tamamlandı] Ürün Varyantı Düzenleme ve Reçete (BOM) İçeriği Görüntüleme
+- **Varyant Güncelleme (`ProductService.java`, `ProductVariantRepository.java`, `ProductCatalog.java`):** `ProductVariantRepository.update` ve `ProductService.updateVariant` (`VARIANT_UPDATED` işlem geçmişi kaydıyla) eklendi; **Products** ekranındaki varyantlar tablosunun altına seçili varyantı düzenleyen **`Edit variant`** butonu bağlandı.
+- **BOM Bileşenlerini Görüntüleme (`ModuleScreens.java`):** `Material Requirements` ekranında sipariş kalemleri için seçilen BOM sürümlerinin içerdiği malzemeleri, birimleri ve birim başına tüketim miktarlarını (`BomVersion.components()`) gösteren **Selected BOM components (per unit)** tablosu eklendi.
 
-### 3.3. Kullanıcı Parolası Değiştirme ve Sıfırlama Akışı
-- **Konum:** `src/main/java/com/regulon/security/application/AuthService.java` & `ModuleScreens.java` (`management()`)
-- **Sorun:** Kullanıcı oluşturma, rol değiştirme ve hesabı aktif/pasif yapma mevcut; ancak:
-  1. Giriş yapmış bir kullanıcının kendi parolasını değiştirmesi,
-  2. Yöneticinin (Admin) parolasını unutan veya hatalı giriş nedeniyle kilitlenen (`locked_until` / `failed_attempts`) bir kullanıcının parolasını sıfırlaması ve kilidini açması için metot ve arayüz bulunmuyor.
+### 3.3. [Tamamlandı] Kullanıcı Parolası Değiştirme ve Sıfırlama Akışı
+- **Konum:** `AuthService.java`, `SecurityRepository.java`, `RegulonDesktop.java`, `ModuleScreens.java` ve `Display.java`
+- **Durum:**
+  1. Giriş yapmış herhangi bir kullanıcının sol menüdeki **`Change password`** butonu üzerinden mevcut parolasını doğrulayarak kendi parolasını değiştirmesi (`AuthService.changePassword`, `PASSWORD_CHANGED` güvenlik denetimi kaydıyla) sağlandı.
+  2. Yöneticinin **Administration** ekranındaki **`Reset password / unlock`** butonu üzerinden seçili kullanıcının parolasını sıfırlaması, kilitlenmeyi (`failed_attempts` / `locked_until`) kaldırması ve aktif oturumlarını düşürmesi (`AuthService.resetPassword`, `PASSWORD_RESET` güvenlik denetimi kaydıyla) sağlandı.
 
 ### 3.4. İşlem Geçmişi (Activity History) ve Güvenlik Denetimi Eksikleri
 - **Fason İş Açılışının Kaydedilmemesi:** `SubcontractService.create` (`SubcontractService.java` satır 26–38) çağrıldığında `ActivityRepository.record` çağrılmadığı için yeni fason iş emri oluşturulması Activity History'ye düşmüyor.

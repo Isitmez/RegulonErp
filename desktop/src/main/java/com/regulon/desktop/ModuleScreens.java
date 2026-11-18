@@ -259,22 +259,57 @@ final class ModuleScreens {
     private record RequirementLine(OrderLine line, String title, List<BomVersion> versions) {
     }
 
+    private record BomComponentRow(String variantTitle, String bomVersion, Material material, long quantityPerUnit) {
+    }
+
     private void requirements() {
         var content = app.page("Material Requirements",
-                "Select a BOM version for each order line to compare requirements with available stock.");
+                "Select a BOM version for each order line to compare requirements with available stock, or inspect BOM components.");
         app.run(() -> new RequirementData(orders(), warehouses(), materials()), data -> {
+            var names = new HashMap<Long, Material>();
+            data.materials().forEach(m -> names.put(m.id(), m));
             var order = picker(data.orders(), CustomerOrder::orderNumber);
             var warehouse = picker(data.warehouses(), Warehouse::name);
             var selections = new VBox(10);
+            var bomComponentsBox = new VBox(12);
             var result = new VBox(12);
             content.getChildren().addAll(
                     new HBox(12, label("Order", "field-label"), order, label("Warehouse", "field-label"), warehouse),
-                    selections, result);
+                    selections, bomComponentsBox, result);
             var bomChoices = new LinkedHashMap<Long, ComboBox<BomVersion>>();
+            var lineTitles = new LinkedHashMap<Long, String>();
+            Runnable refreshComponents = () -> {
+                var componentRows = new ArrayList<BomComponentRow>();
+                bomChoices.forEach((lineId, combo) -> {
+                    var selectedBom = combo.getValue();
+                    if (selectedBom != null) {
+                        for (var comp : selectedBom.components()) {
+                            var mat = names.get(comp.materialId());
+                            if (mat != null)
+                                componentRows.add(new BomComponentRow(lineTitles.getOrDefault(lineId, "#" + lineId),
+                                        "#" + selectedBom.id() + " · " + selectedBom.version(), mat,
+                                        comp.quantityPerUnit()));
+                        }
+                    }
+                });
+                if (componentRows.isEmpty()) {
+                    bomComponentsBox.getChildren().clear();
+                } else {
+                    bomComponentsBox.getChildren().setAll(panel("Selected BOM components (per unit)",
+                            table(componentRows,
+                                    col("Order line / Variant", BomComponentRow::variantTitle),
+                                    col("BOM version", BomComponentRow::bomVersion),
+                                    col("Material", r -> "#" + r.material().id() + " · " + r.material().code() + " - " + r.material().name()),
+                                    col("Unit", r -> Display.unit(r.material().unit())),
+                                    col("Quantity / unit", r -> Display.quantity(r.quantityPerUnit())))));
+                }
+            };
             order.valueProperty().addListener((obs, old, selected) -> {
                 selections.getChildren().clear();
+                bomComponentsBox.getChildren().clear();
                 result.getChildren().clear();
                 bomChoices.clear();
+                lineTitles.clear();
                 if (selected == null)
                     return;
                 app.run(() -> {
@@ -291,13 +326,16 @@ final class ModuleScreens {
                     choices.forEach(choice -> {
                         var line = choice.line();
                         var versions = choice.versions();
-                        var combo = picker(versions, BomVersion::version);
+                        var combo = picker(versions, v -> "#" + v.id() + " · " + v.version());
                         bomChoices.put(line.id(), combo);
+                        lineTitles.put(line.id(), choice.title());
+                        combo.valueProperty().addListener((o, a, bVal) -> refreshComponents.run());
                         selections.getChildren().add(new HBox(12,
                                 label(choice.title() + " · " + line.quantity() + " units", "muted"), combo));
                         if (!versions.isEmpty())
                             combo.getSelectionModel().selectLast();
                     });
+                    refreshComponents.run();
                     var calculate = button("Calculate requirements", "primary", () -> {
                         if (warehouse.getValue() == null || bomChoices.isEmpty()
                                 || bomChoices.values().stream().anyMatch(c -> c.getValue() == null)) {
@@ -309,10 +347,8 @@ final class ModuleScreens {
                         long selectedWarehouse = warehouse.getValue().id();
                         app.run(() -> b.requirements().calculate(s, selected.id(), selectedBoms, selectedWarehouse),
                                 rows -> {
-                                    var names = new HashMap<Long, Material>();
-                                    data.materials().forEach(m -> names.put(m.id(), m));
                                     result.getChildren().setAll(panel("Material comparison", table(rows,
-                                            col("Material", r -> names.get(r.materialId()).name()),
+                                            col("Material", r -> "#" + r.materialId() + " · " + names.get(r.materialId()).name()),
                                             col("Unit", r -> Display.unit(names.get(r.materialId()).unit())),
                                             col("Required", r -> Display.quantity(r.requiredQty())),
                                             col("Available", r -> Display.quantity(r.availableQty())),
@@ -1242,12 +1278,13 @@ final class ModuleScreens {
     private void management() {
         var content = app.page("Administration", "Users, role assignments, security history and database backups.");
         app.run(() -> b.auth().listUsers(s), users -> {
-            var list = table(users, col("User", UserView::username),
+            var list = table(users, col("User", u -> "#" + u.id() + " · " + u.username()),
                     col("Status", u -> u.active() ? "Active" : "Inactive"), col("Roles", u -> u.roles().stream()
                             .map(Display::role).sorted().collect(java.util.stream.Collectors.joining(", "))));
             content.getChildren()
                     .addAll(tools(action("+ User", Permission.MANAGE_USERS, this::createUser),
                             selected("Edit roles", Permission.MANAGE_USERS, list, this::editRoles),
+                            selected("Reset password / unlock", Permission.MANAGE_USERS, list, this::resetUserPassword),
                             selected("Toggle active status", Permission.MANAGE_USERS, list, user -> load(() -> {
                                 b.auth().setActive(s, user.id(), !user.active());
                                 return true;
@@ -1258,6 +1295,63 @@ final class ModuleScreens {
                             "Time (TRT)",
                             e -> Display.time(java.time.Instant.ofEpochMilli(e.occurredAtMillis()).toString()))))));
         });
+    }
+
+    private void resetUserPassword(UserView user) {
+        edit(form("Reset password & unlock - #" + user.id() + " · " + user.username())
+                .secret("password", "New password (12–128 characters)")
+                .secret("confirm", "Confirm new password")
+                .note("Resets the user's password, clears any failed login lockouts, and invalidates other active sessions."),
+                data -> {
+                    char[] secret = data.secret("password");
+                    char[] confirm = data.secret("confirm");
+                    if (!Arrays.equals(secret, confirm)) {
+                        Arrays.fill(secret, '\0');
+                        Arrays.fill(confirm, '\0');
+                        app.showNotice("Passwords do not match.");
+                        return;
+                    }
+                    Arrays.fill(confirm, '\0');
+                    app.run(() -> {
+                        try {
+                            b.auth().resetPassword(s, user.id(), secret);
+                            return true;
+                        } finally {
+                            Arrays.fill(secret, '\0');
+                        }
+                    }, ignored -> {
+                        app.navigate("Administration");
+                        app.showNotice("Password reset for " + user.username() + ".");
+                    });
+                });
+    }
+
+    void changeOwnPassword() {
+        edit(form("Change password")
+                .secret("current", "Current password")
+                .secret("password", "New password (12–128 characters)")
+                .secret("confirm", "Confirm new password"), data -> {
+                    char[] current = data.secret("current");
+                    char[] next = data.secret("password");
+                    char[] confirm = data.secret("confirm");
+                    if (!Arrays.equals(next, confirm)) {
+                        Arrays.fill(current, '\0');
+                        Arrays.fill(next, '\0');
+                        Arrays.fill(confirm, '\0');
+                        app.showNotice("New passwords do not match.");
+                        return;
+                    }
+                    Arrays.fill(confirm, '\0');
+                    app.run(() -> {
+                        try {
+                            b.auth().changePassword(s, current, next);
+                            return true;
+                        } finally {
+                            Arrays.fill(current, '\0');
+                            Arrays.fill(next, '\0');
+                        }
+                    }, ignored -> app.showNotice("Your password has been updated."));
+                });
     }
 
     private EntryForm roleFields(EntryForm f, Set<Role> current) {
