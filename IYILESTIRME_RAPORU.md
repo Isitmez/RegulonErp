@@ -1,0 +1,143 @@
+# REGULON ERP — Eksikler, Taslak Noktalar ve İyileştirme Yol Haritası
+
+**Tarih:** 18 Kasım 2026  
+**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V008`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
+
+Bu rapor, yeni özellik ve modül geliştirmelerine başlamadan önce projede **yarım kalmış**, **backend'de yazılıp arayüze bağlanmamış**, **taslak/eksik bırakılmış** veya **henüz tasarlanmamış** noktaları öncelik sırasına göre listeler.
+
+---
+
+## Öncelik Özeti
+
+| Öncelik | Kategori | Durum / Etki |
+| :--- | :--- | :--- |
+| **1. Öncelik** | Arayüz, Biçimlendirme ve Gösterim Kusurları | Doğrudan kullanıcıya yansıyan görsel/format hataları (Hızlı kazanım) |
+| **2. Öncelik** | Backend'de Hazır Olup Arayüze (UI) Bağlanmamış İşlemler | Servis katmanında hazır olan CRUD ve detay metotlarının ekrana taşınması |
+| **3. Öncelik** | Yarım Kalan İş Akışları, Demo Verisi ve Denetim (Audit) | Modüller arası bütünlük, güvenlik/parola akışı ve demo kapsamı |
+| **4. Öncelik** | Yedekleme, Görsel Saklama, Test ve Dağıtım Altyapısı | Veri güvenliği, regresyon testleri ve kurulum/paketleme |
+| **5. Öncelik** | Henüz Tasarlanmamış Büyük ERP Yetenekleri | Orta-uzun vadeli mimari geliştirmeler |
+
+---
+
+## 1. Öncelik: Mevcut Kod ve Arayüzdeki Doğrudan Kusurlar (Hızlı Düzeltmeler)
+
+Mevcut işleyişte kullanıcı ekranına doğrudan hatalı veya eksik yansıyan, kısa sürede düzeltilebilecek noktalar:
+
+### 1.1. Para Birimi Gösterim Hatası (`TRY / ₺` Yerine `$` Görünmesi)
+- **Konum:** `desktop/src/main/java/com/regulon/desktop/Display.java` (`Display.money(long minor)` — satır 11–13)
+- **Sorun:** `NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US"))` kullanıldığı ve `Currency.getInstance("TRY")` atanmadığı için tüm TRY tutarları ekranda **`$` (ABD Doları)** sembolüyle gösteriliyor.
+- **Yapılacak:** Para birimi biçimlendiricisine açıkça `TRY` (`₺`) tanımlanmalı.
+
+### 1.2. Arayüz Metinlerinde Karakter Kodlama (`?`) Bozuklukları
+- **Konumlar:**
+  - `desktop/src/main/java/com/regulon/desktop/RegulonDesktop.java` (satır 132–133: `12?128 characters`, satır 167: `Jump to module?`, satır 223: `Search orders or customers?`, satır 276: `Search order number?`, satır 312: `? Back to orders`)
+  - `desktop/src/main/java/com/regulon/desktop/ModuleScreens.java` (satır 90: `Select?`, satır 248: `? Back to warehouse balances`, satır 432: `Password (12?128 characters)`)
+- **Sorun:** Tire (`–`), üç nokta (`…`) ve sol ok (`←`) karakterleri kaynak kodda `?` olarak bozulmuş durumda.
+- **Yapılacak:** Tüm bozuk `?` karakterleri doğru Unicode karşılıklarıyla (`–`, `...`, `←`) güncellenmeli.
+
+### 1.3. Tablolarda Kayıt/Kullanıcı Adı Yerine Ham `ID` Gösterilen Alanlar
+- **Warehouse Transfers (`TransferSubcontractScreens.java` satır 37):** `Source lot` sütunu yalnızca `sourceLotId` numarasını gösteriyor; kaynak depo adı, malzeme kodu ve lot/rulo bilgisi gösterilmeli.
+- **Returns & Rework (`CollectionReturnScreens.java` satır 49, 58, 62):** `Shipment item`, `Variant` ve `Release` sütunları `#ID` olarak gösteriliyor; sevk numarası, ürün/varyant bilgisi ve iade numarası ile eşleştirilmeli.
+- **Cutting (`ModuleScreens.java` satır 283):** Kesim malzeme tahsisleri tablosunda lot kodu yerine yalnızca `lotId` sayısı yazıyor.
+- **Shipments (`ModuleScreens.java` satır 374):** Sevkiyat kalemleri tablosunda `Finished stock` sütunu yalnızca `finishedStockId` gösteriyor; üretim emri ve varyant adı gösterilmeli.
+- **Order Details → Timeline (`FulfillmentScreens.java` satır 18):** Sipariş zaman çizelgesinde işlemi yapan kullanıcının adı yerine ham `User ID` (`actorId`) gösteriliyor.
+
+---
+
+## 2. Öncelik: Backend'de Hazır Olup Arayüze (UI) Bağlanmamış İşlemler
+
+Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak JavaFX masaüstü arayüzünde karşılığı/butonu bulunmayan metotlar:
+
+### 2.1. Tanımlar (Master Data) Düzenleme (Update) Ekranları
+- **Konum:** `ModuleScreens.java` (`definitions()` — satır 402–418)
+- **Mevcut Backend Metotları:**
+  - `CustomerService.update(session, id, code, name, email, phone)`
+  - `SupplierService.update(session, id, code, name, email, phone)`
+  - `MaterialService.update(session, id, code, name, unit)`
+  - `WarehouseService.update(session, id, code, name)`
+- **Sorun:** Arayüzde yalnızca `+ Customer`, `+ Material`, `+ Warehouse`, `+ Supplier` oluşturma butonları var; mevcut kayıtları düzenleme (`Edit`) butonları yok. Ayrıca **Suppliers** tablosunda (`satır 408`) tedarikçinin e-posta ve telefon sütunları tabloya eklenmemiş.
+
+### 2.2. Taslak Sipariş, Satın Alma ve Sevkiyat Kalemi Silme / Güncelleme
+- **Müşteri Siparişi (`OrderService.java` / `ModuleScreens.java` satır 116–132):**
+  - `OrderService.removeLine(session, lineId)` backend'de mevcut fakat `orderActions` içinde taslak siparişten kalem silme butonu yok.
+  - `OrderService.search` metodu `customerId` parametresini desteklediği halde Siparişler ekranında müşteriye göre filtreleme kutusu yok.
+- **Satın Alma Siparişi (`PurchaseService.java` / `ModuleScreens.java` satır 194–213):**
+  - `PurchaseService.updateLine` ve `PurchaseService.removeLine` backend'de hazır, ancak Satın Alma ekranında taslak siparişteki malzeme kaleminin miktarını güncelleme veya satırı silme butonu bulunmuyor.
+- **Sevkiyat (`ShipmentService.java` / `ModuleScreens.java` satır 369–382):**
+  - `ShipmentService.updateItem` ve `ShipmentService.removeItem` backend'de hazır, ancak Sevkiyat ekranında taslak sevkiyata eklenen mamul kalemini düzenleme veya çıkarma butonu yok.
+
+### 2.3. Üretim, Dikim, Kalite ve Maliyet Detay Görünümleri
+- **Dikim İlerleme Geçmişi ve Ret Nedenleri (`SewingService.history`):** Kısmi dikim kayıtlarının geçmişi ve girilen `rejectionReason` (ret gerekçesi) veritabanında tutuluyor ancak Dikim ekranında (`ModuleScreens.java` satır 310–322) seçili dikim kaydının alt geçmiş tablosu gösterilmiyor.
+- **Kalite Karar Geçmişi ve Ret Nedenleri (`QualityService.history`):** Kalite kontrol kararlarının geçmişi ve ret nedenleri (`rejectionReason`) Kalite ekranında (`ModuleScreens.java` satır 326–339) detay tablosu olarak gösterilmiyor.
+- **Malzeme Bazlı Maliyet Kırılımı (`CostingService.getEstimate` & `getMaterialPosting`):** Tahmini ve gerçekleşen malzeme maliyetleri kalem bazında (`MaterialCostLine`) kaydediliyor, fakat Costing ekranında (`ModuleScreens.java` satır 341–354) yalnızca toplam tutar ve operasyon maliyetleri gösteriliyor; malzeme maliyet satırları tablosu yok.
+- **Üretim Yarı Mamul (WIP) ve Durum Geçmişi (`ProductionService.wip` & `history`):** Üretim planlama ekranında seçili üretim emrinin aşama geçiş geçmişi ve WIP özeti gösterilmiyor.
+
+### 2.4. Kritik Stok Uyarısı (Low Stock) ve Stok Rezervasyon/Tüketim Araçları
+- **Konum:** `StockService.java` (satır 73–85)
+- **Mevcut Backend Metotları:** `lowStock`, `consume`, `reserve`, `release`, `consumeReserved`
+- **Sorun:** Depo ekranında yalnızca malzeme girişi (`receipt`) ve lot hareket geçmişi var; kritik stok altındaki malzemeleri filtreleme (`lowStock`) veya manuel stok düşümü/rezervasyon yönetimi arayüzde yer almıyor.
+
+---
+
+## 3. Öncelik: Yarım Kalan İş Akışları, Demo Verisi ve Denetim (Audit)
+
+### 3.1. Örnek Sistemin (`ErpDemo`) V006–V008 Modüllerini Kapsamaması
+- **Konum:** `src/main/java/com/regulon/demo/ErpDemo.java` (`populate` — satır 80–163)
+- **Sorun:** Demo çalışma alanı oluşturulduğunda yalnızca `V001`–`V005` modülleri (Müşteri, Ürün, Sipariş, BOM, Satın Alma, Kesim, Dikim, Kalite, Sevkiyat) için örnek veri üretiliyor. `V006`–`V008` ile eklenen:
+  - **Model & Collections** (`product_collections`, `garment_models`)
+  - **Warehouse Transfers** (`warehouse_transfers`)
+  - **Returns & Rework** (`customer_returns`, `return_releases`, `replacement_dispatches`)
+  - **Subcontracting** (`subcontract_jobs`, `subcontract_sewing_links`, `subcontract_receipts`)
+  - **Delivery Tracking & Order Schedule** (`order_schedule`, `shipment_delivery`)
+  modülleri demo veritabanında tamamen boş geliyor.
+
+### 3.2. Ürün Varyantı Düzenleme ve Reçete (BOM) İçeriği Görüntüleme
+- **Varyant Güncelleme:** `ProductService.java` içinde ürün (`Product`) güncelleme metodu var fakat `ProductVariant` (SKU, beden, renk) güncelleme metodu ne backend'de ne de arayüzde mevcut.
+- **BOM Bileşenlerini Görüntüleme:** `ModuleScreens.java` (`requirements()`) ekranında mevcut BOM sürümleri seçilebiliyor ve yeni sürüm eklenebiliyor; ancak seçilen BOM sürümünün hangi malzemeden ne kadar tükettiğini (`BomVersion.components()`) doğrudan gösteren bir detay tablosu bulunmuyor.
+
+### 3.3. Kullanıcı Parolası Değiştirme ve Sıfırlama Akışı
+- **Konum:** `src/main/java/com/regulon/security/application/AuthService.java` & `ModuleScreens.java` (`management()`)
+- **Sorun:** Kullanıcı oluşturma, rol değiştirme ve hesabı aktif/pasif yapma mevcut; ancak:
+  1. Giriş yapmış bir kullanıcının kendi parolasını değiştirmesi,
+  2. Yöneticinin (Admin) parolasını unutan veya hatalı giriş nedeniyle kilitlenen (`locked_until` / `failed_attempts`) bir kullanıcının parolasını sıfırlaması ve kilidini açması için metot ve arayüz bulunmuyor.
+
+### 3.4. İşlem Geçmişi (Activity History) ve Güvenlik Denetimi Eksikleri
+- **Fason İş Açılışının Kaydedilmemesi:** `SubcontractService.create` (`SubcontractService.java` satır 26–38) çağrıldığında `ActivityRepository.record` çağrılmadığı için yeni fason iş emri oluşturulması Activity History'ye düşmüyor.
+- **Güvenlik Geçmişi Detayları (`SecurityAuditEvent.java`):** `security_audit` tablosunda `actor_user_id` ve `subject_user_id` sütunları tutulmasına rağmen `ReportingRepository.securityAudit` ve Yönetim ekranındaki tablo yalnızca olay türünü (`event_type`) ve zamanı gösteriyor; işlemi yapan ve etkilenen kullanıcı adlarını göstermiyor.
+
+---
+
+## 4. Öncelik: Yedekleme, Görsel Saklama, Test ve Dağıtım Altyapısı
+
+### 4.1. Yedekten Geri Yükleme (Restore) Arayüzünün Bulunmaması
+- **Konum:** `src/main/java/com/regulon/common/infrastructure/database/SqliteSnapshots.java` (`restore` — satır 41)
+- **Sorun:** Yedek alma işlemi Yönetim ekranında (`Create backup`) mevcut ve geri yükleme doğrulama mantığı `SqliteSnapshots.restore` içinde hazır; ancak masaüstü arayüzünde (örneğin giriş ekranında veya yönetim menüsünde) bir yedek dosyasını seçip yeni çalışma alanı olarak geri yükleme seçeneği yok.
+
+### 4.2. Ürün Fotoğraflarının Yedekleme Dışında Kalması
+- **Konum:** `desktop/src/main/java/com/regulon/desktop/ProductImages.java` & `BackupService.java`
+- **Sorun:** Ürün fotoğrafları veritabanı şeması dışında `desktop-assets/<db>.images/<productId>.photo` altında yan dosya (sidecar) olarak tutuluyor. Veritabanı yedeği alındığında ürün fotoğrafları yedeğe dahil edilmiyor.
+
+### 4.3. Otomatik Birim ve Entegrasyon Test Paketi (`src/test`) Eksikliği
+- **Konum:** `pom.xml` ve `desktop/pom.xml`
+- **Sorun:** Projede `src/test/java` dizini ve test çerçevesi (JUnit 5 / AssertJ vb.) yer almıyor (`README.md` satır 82'de belirtildiği üzere). Ekip halinde yeni geliştirmeler yapılırken mevcut kuralların (stok, maliyet, yetki, SQLite trigger'ları) bozulmadığını doğrulamak için kalıcı bir otomatik test paketi kurulmalı.
+
+### 4.4. Dokümantasyon ve Dağıtım Paketi Eksikleri
+- **Kırık Bağlantı (`CONTRIBUTING.md`):** `README.md` satır 97'de referans verilen `CONTRIBUTING.md` dosyası repo kök dizininde mevcut değil.
+- **Kurulum / Çalıştırılabilir Paket:** Uygulama şu anda yalnızca `start-desktop.ps1` üzerinden Maven ve yerel JDK ile başlatılıyor; son kullanıcı için bağımsız çalıştırılabilir paket (`jpackage` veya çalıştırılabilir uygulama paketi) üretilmiyor.
+
+---
+
+## 5. Öncelik: Henüz Tasarlanmamış (Kapsam Dışı Bırakılmış) Büyük ERP Modülleri
+
+Dokümantasyonda (`desktop/README.md` satır 76) mevcut sürümün kapsamı dışında bırakıldığı belirtilen, orta ve uzun vadede tasarlanabilecek yeni mimari özellikler:
+
+1. **Malzeme İhtiyacından (MRP) Doğrudan Satın Alma Talebi / Siparişi Üretimi:**
+   - `MaterialRequirementsService.calculate` ile hesaplanan eksik malzeme miktarlarının (`shortageQty`) doğrudan taslak bir Satın Alma Siparişine (`PurchaseOrder`) dönüştürülmesi ve müşteri siparişi ile satın alma siparişi arasında izlenebilir bağ kurulması.
+2. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
+   - Mevcut yerel SQLite mimarisinin, yerel ağda (LAN) birden fazla kullanıcının aynı anda bağlanabileceği bir sunucu (HTTP/REST API + merkezi veritabanı) yapısına taşınması.
+3. **Satış Fiyatlandırması, Faturalama ve Cari Hesap (Muhasebe) Modülü:**
+   - Müşteri sipariş satırlarına birim satış fiyatı, iskonto, KDV ve toplam sipariş tutarı eklenmesi; tedarikçi satın alma fiyatlarının sipariş aşamasında kaydedilmesi ve sipariş karlılık (satış tutarı − gerçekleşen üretim maliyeti) analizi.
+4. **Otomatik Üretim Çizelgeleme ve Kapasite Planlama:**
+   - Kesim, dikim ve fason atölye kapasitelerine göre üretim emirlerinin başlangıç/bitiş tarihlerinin ve darboğazların otomatik hesaplanması.
+5. **Genel Sistem Ayarları Ekranı:**
+   - Şirket bilgileri, rapor başlıkları, varsayılan para birimi/birimler ve evrak numarası şablonlarının (`SO-`, `PO-`, `PROD-`) uygulama içinden yönetilmesi.
