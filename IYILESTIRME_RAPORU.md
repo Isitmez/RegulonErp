@@ -108,13 +108,13 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
 
 ## 4. Öncelik: Yedekleme, Görsel Saklama, Test ve Dağıtım Altyapısı
 
-### 4.1. Yedekten Geri Yükleme (Restore) Arayüzünün Bulunmaması
-- **Konum:** `src/main/java/com/regulon/common/infrastructure/database/SqliteSnapshots.java` (`restore` — satır 41)
-- **Sorun:** Yedek alma işlemi Yönetim ekranında (`Create backup`) mevcut ve geri yükleme doğrulama mantığı `SqliteSnapshots.restore` içinde hazır; ancak masaüstü arayüzünde (örneğin giriş ekranında veya yönetim menüsünde) bir yedek dosyasını seçip yeni çalışma alanı olarak geri yükleme seçeneği yok.
+### 4.1. [Tamamlandı] Yedekten Geri Yükleme (Restore) Arayüzünün Bulunmaması
+- **Konum:** `SqliteSnapshots.java`, `RegulonDesktop.java` ve `ModuleScreens.java`
+- **Durum:** Hem ilk giriş (Login) ekranındaki çalışma alanı çubuğuna (**`Restore backup…`**) hem de **Administration** ekranına (**`Restore backup to new file`**) `SqliteSnapshots.restore` tabanlı geri yükleme akışı eklendi. Giriş ekranından yedek geri yüklendiğinde aktif çalışma alanı otomatik olarak geri yüklenen yeni veritabanına geçiş yapıyor.
 
-### 4.2. Ürün Fotoğraflarının Yedekleme Dışında Kalması
-- **Konum:** `desktop/src/main/java/com/regulon/desktop/ProductImages.java` & `BackupService.java`
-- **Sorun:** Ürün fotoğrafları veritabanı şeması dışında `desktop-assets/<db>.images/<productId>.photo` altında yan dosya (sidecar) olarak tutuluyor. Veritabanı yedeği alındığında ürün fotoğrafları yedeğe dahil edilmiyor.
+### 4.2. [Tamamlandı] Ürün Fotoğraflarının Yedekleme Dışında Kalması
+- **Konum:** `desktop/src/main/java/com/regulon/desktop/ProductImages.java` ve `ModuleScreens.java`
+- **Durum:** `ProductImages.exportTo` ve `ProductImages.copyAssets` metotları eklendi. Yedek oluşturulduğunda (`Create backup`) aktif çalışma alanındaki ürün fotoğrafları (`desktop-assets/<db>.images/*.photo`) yedek dosyasının yanındaki `desktop-assets` klasörüne otomatik olarak kopyalanıyor; yedekten geri yükleme (`Restore backup`) yapıldığında ise fotoğraflar yeni çalışma alanına eksiksiz taşınıyor.
 
 ### 4.3. Otomatik Birim ve Entegrasyon Test Paketi (`src/test`) Eksikliği
 - **Konum:** `pom.xml` ve `desktop/pom.xml`

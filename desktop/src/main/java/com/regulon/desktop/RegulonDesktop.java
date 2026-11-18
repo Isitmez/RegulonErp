@@ -136,11 +136,47 @@ public final class RegulonDesktop extends Application {
         });
         message = label("", "error"); message.setWrapText(true);
         var location = label("Workspace - " + config.file().getFileName(), "path-label"); location.setTooltip(new Tooltip(config.file().toString()));
+        var restoreBtn = button("Restore backup…", "secondary", () -> restoreFromLogin(location));
+        var workspaceBar = new HBox(10, location, new Region(), restoreBtn);
+        HBox.setHgrow(workspaceBar.getChildren().get(1), Priority.ALWAYS);
+        workspaceBar.setAlignment(Pos.CENTER_LEFT);
         var tabs = new HBox(4, signIn, setup, sample); tabs.getStyleClass().add("login-modes");
         var form = new VBox(16, label("SIGN IN TO YOUR WORKSPACE", "eyebrow"), title, subtitle, tabs,
-                field("Username", user), field("Password", password), repeat, hint, submit, message, location);
+                field("Username", user), field("Password", password), repeat, hint, submit, message, workspaceBar);
         form.setMaxWidth(540); form.setMaxHeight(Region.USE_PREF_SIZE); form.setPadding(new Insets(32, 40, 32, 40));
         root.getChildren().setAll(LoginPresentation.create(form));
+    }
+
+    private void restoreFromLogin(Label locationLabel) {
+        var openChooser = new javafx.stage.FileChooser();
+        openChooser.setTitle("Select REGULON backup (.db) to restore");
+        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("REGULON Backup (*.db)", "*.db"));
+        var sourceFile = openChooser.showOpenDialog(stage);
+        if (sourceFile == null) return;
+        var saveChooser = new javafx.stage.FileChooser();
+        saveChooser.setTitle("Choose new workspace file for restored backup");
+        if (config.file().getParent() != null && java.nio.file.Files.isDirectory(config.file().getParent())) {
+            saveChooser.setInitialDirectory(config.file().getParent().toFile());
+        }
+        saveChooser.setInitialFileName("restored-" + java.time.LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
+        saveChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("SQLite Workspace (*.db)", "*.db"));
+        var targetFile = saveChooser.showSaveDialog(stage);
+        if (targetFile == null) return;
+        Path backupPath = sourceFile.toPath();
+        Path destinationPath = targetFile.toPath();
+        run(() -> {
+            Path restored = com.regulon.common.infrastructure.database.SqliteSnapshots.restore(
+                    backupPath, new DatabaseConfig(destinationPath, 5000));
+            ProductImages.copyAssets(backupPath, restored);
+            return restored;
+        }, restored -> {
+            config = new DatabaseConfig(restored, 5000);
+            images = new ProductImages(config.file());
+            demo = false;
+            locationLabel.setText("Workspace - " + config.file().getFileName());
+            locationLabel.setTooltip(new Tooltip(config.file().toString()));
+            showNotice("Backup and product photos restored to " + restored.getFileName() + ". Sign in with an account from that backup.");
+        });
     }
 
     private record LoginResult(Backend backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }

@@ -20,6 +20,7 @@ import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.FileChooser;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.Callable;
@@ -1292,7 +1293,8 @@ final class ModuleScreens {
                                 b.auth().setActive(s, user.id(), !user.active());
                                 return true;
                             }, () -> app.navigate("Administration"))),
-                            action("Create backup", Permission.MANAGE_BACKUPS, this::backup)), panel("Users", list));
+                            action("Create backup", Permission.MANAGE_BACKUPS, this::backup),
+                            action("Restore backup to new file", Permission.MANAGE_BACKUPS, this::restoreBackup)), panel("Users", list));
             app.run(() -> all((l, o) -> b.reports().securityAudit(s, l, o)), events -> content.getChildren()
                     .add(panel("Security history", table(events,
                             col("Audit", e -> "#" + e.id()),
@@ -1408,7 +1410,38 @@ final class ModuleScreens {
         chooser.setInitialFileName("regulon-" + LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
         var selected = chooser.showSaveDialog(app.window());
         if (selected != null)
-            app.run(() -> b.backups().create(s, selected.toPath()),
-                    path -> app.showNotice("Backup created: " + path.getFileName()));
+            app.run(() -> {
+                Path created = b.backups().create(s, selected.toPath());
+                app.images().exportTo(created);
+                return created;
+            }, path -> app.showNotice("Backup and product photos saved: " + path.getFileName()));
+    }
+
+    private void restoreBackup() {
+        var openChooser = new FileChooser();
+        openChooser.setTitle("Select REGULON backup (.db) to restore");
+        openChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("REGULON Backup (*.db)", "*.db"));
+        var source = openChooser.showOpenDialog(app.window());
+        if (source == null)
+            return;
+        var saveChooser = new FileChooser();
+        saveChooser.setTitle("Choose new destination file (.db) for restored workspace");
+        saveChooser.setInitialFileName("restored-" + LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
+        saveChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("SQLite Workspace (*.db)", "*.db"));
+        var target = saveChooser.showSaveDialog(app.window());
+        if (target == null)
+            return;
+        Path backupPath = source.toPath();
+        Path destinationPath = target.toPath();
+        app.run(() -> {
+            b.auth().permissions(s);
+            Path restored = com.regulon.common.infrastructure.database.SqliteSnapshots.restore(
+                    backupPath, new com.regulon.common.infrastructure.database.DatabaseConfig(destinationPath, 5000));
+            ProductImages.copyAssets(backupPath, restored);
+            return restored;
+        }, restored -> {
+            app. navigate("Administration");
+            app.showNotice("Backup and product photos restored to new file: " + restored.getFileName());
+        });
     }
 }
