@@ -2,14 +2,23 @@ package com.regulon.desktop;
 
 import com.regulon.common.domain.RegulonException;
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.Currency;
 import java.util.Locale;
 
 final class Display {
     private Display() { }
     static String number(long value) { return NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-US")).format(value); }
     static String money(long minor) {
-        return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US")).format(BigDecimal.valueOf(minor, 2));
+        var format = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US"));
+        format.setCurrency(Currency.getInstance("TRY"));
+        if (format instanceof DecimalFormat decimal) {
+            var symbols = decimal.getDecimalFormatSymbols();
+            symbols.setCurrencySymbol("₺");
+            decimal.setDecimalFormatSymbols(symbols);
+        }
+        return format.format(BigDecimal.valueOf(minor, 2));
     }
     static String quantity(long value) { return BigDecimal.valueOf(value, 3).stripTrailingZeros().toPlainString(); }
     static String status(Enum<?> status) {

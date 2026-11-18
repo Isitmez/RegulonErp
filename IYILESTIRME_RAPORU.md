@@ -23,10 +23,10 @@ Bu rapor, yeni özellik ve modül geliştirmelerine başlamadan önce projede **
 
 Mevcut işleyişte kullanıcı ekranına doğrudan hatalı veya eksik yansıyan, kısa sürede düzeltilebilecek noktalar:
 
-### 1.1. Para Birimi Gösterim Hatası (`TRY / ₺` Yerine `$` Görünmesi)
-- **Konum:** `desktop/src/main/java/com/regulon/desktop/Display.java` (`Display.money(long minor)` — satır 11–13)
-- **Sorun:** `NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US"))` kullanıldığı ve `Currency.getInstance("TRY")` atanmadığı için tüm TRY tutarları ekranda **`$` (ABD Doları)** sembolüyle gösteriliyor.
-- **Yapılacak:** Para birimi biçimlendiricisine açıkça `TRY` (`₺`) tanımlanmalı.
+### 1.1. [Tamamlandı] Para Birimi Gösterim Hatası (`TRY / ₺` Yerine `$` Görünmesi)
+- **Konum:** `desktop/src/main/java/com/regulon/desktop/Display.java` (`Display.money(long minor)` — satır 13–22)
+- **Sorun:** `NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US"))` kullanıldığı ve `Currency.getInstance("TRY")` atanmadığı için tüm TRY tutarları ekranda **`$` (ABD Doları)** sembolüyle gösteriliyordu.
+- **Durum:** Para birimi biçimlendiricisine `Currency.getInstance("TRY")` ve `₺` sembolü tanımlanarak düzeltildi.
 
 ### 1.2. Arayüz Metinlerinde Karakter Kodlama (`?`) Bozuklukları
 - **Konumlar:**
