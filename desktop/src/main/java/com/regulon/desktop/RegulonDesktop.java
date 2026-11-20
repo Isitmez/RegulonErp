@@ -423,12 +423,13 @@ public final class RegulonDesktop extends Application {
     }
 
     private void productions(int offset) {
-        var content = page("Production Planning", "Planned quantities and recorded cutting, sewing and quality results.");
+        var content = page("Production Planning", "Planned quantities, finite-capacity scheduling, bottleneck analysis and recorded cutting, sewing and quality results.");
         run(() -> queries.productions(session, offset), rows -> {
             var table = table(rows, col("Production order", r -> "#" + r.order().id() + " · " + r.order().productionNumber()),
                     col("Stage", r -> Display.status(r.order().status())), col("Planned", r -> Display.number(r.order().quantity())),
                     col("Cut", r -> Display.number(r.overview().cutCompleted())), col("Sewn", r -> Display.number(r.overview().sewingCompleted())),
                     col("Quality approved", r -> Display.number(r.overview().qualityAccepted())),
+                    col("Planned start", r -> r.order().plannedStart().toString()),
                     col("Planned end", r -> r.order().plannedEnd().toString()));
             var detailBox = new VBox(14);
             table.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
@@ -456,7 +457,8 @@ public final class RegulonDesktop extends Application {
             var next = button("Next", "secondary", () -> { viewVersion++; productions(offset + DesktopQueries.PAGE_SIZE); });
             previous.setDisable(offset == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
             content.getChildren().addAll(modules.productionActions(table), panel("Production orders", table), new HBox(12, previous, next),
-                    detailBox, note("Check completed inspections alongside the quality stage; the stage label alone does not confirm completion."));
+                    detailBox, modules.capacityAndSchedulingPanel(),
+                    note("Check completed inspections alongside the quality stage; the stage label alone does not confirm completion."));
         });
     }
 

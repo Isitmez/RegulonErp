@@ -231,6 +231,7 @@ public final class ErpDemo {
                 "Initial bank wire collection for DEMO-SO-500");
         backend.accounting().recordSupplierPayment(admin,"DEMO-PAY-KEY-01",supplierId,"DEMO-PAY-01",50_000L,
                 "Partial fabric supplier payment for DEMO-PO-FABRIC");
+        backend.scheduling().setSupplierCapacity(admin,supplierId,150L,1);
     }
 
     /** IDs and totals are read from the persisted workflow rather than assumed generated identities. */

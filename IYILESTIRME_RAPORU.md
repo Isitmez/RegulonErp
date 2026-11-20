@@ -1,7 +1,7 @@
 # REGULON ERP — Eksikler, Taslak Noktalar ve İyileştirme Yol Haritası
 
 **Tarih:** 20 Kasım 2026  
-**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V011`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
+**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V012`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
 
 Bu rapor, yeni özellik ve modül geliştirmelerine başlamadan önce projede **yarım kalmış**, **backend'de yazılıp arayüze bağlanmamış**, **taslak/eksik bırakılmış** veya **henüz tasarlanmamış** noktaları öncelik sırasına göre listeler.
 
@@ -173,9 +173,22 @@ Dokümantasyonda (`desktop/README.md` satır 76) mevcut sürümün kapsamı dı�
 
 ---
 
-### 5.4. – 5.5. Kalan Büyük ERP Yetenekleri
+### 5.4. [Tamamlandı] Otomatik Üretim Çizelgeleme ve Kapasite Planlama
+- **Detaylı Plan:** [URETIM_CIZELGELEME_KAPASITE_PLANI.md](URETIM_CIZELGELEME_KAPASITE_PLANI.md)
+- **Konum:** `V012__capacity_and_scheduling.sql`, `MigrationRunner.java`, `WorkCenterStage.java`, `WorkCenterCapacity.java`, `SupplierCapacity.java`, `CapacityBottleneckRow.java`, `ProductionSchedulePlan.java`, `CapacityOverview.java`, `SchedulingRepository.java`, `SchedulingService.java`, `RegulonDesktop.java`, `ModuleScreens.java`, `ErpDemo.java` ve `ErpEndToEndWorkflowTest.java`
+- **Uygulanan Mimari ve İyileştirme Adımları:**
+  1. **Veritabanı İstasyon ve Fason Atölye Kapasite Şeması (`V012__capacity_and_scheduling.sql`):** Fabrika içi üretim aşamaları (`CUTTING`, `SEWING`, `QUALITY_CONTROL`) için günlük kapasite (adet/gün) ve Cumartesi çalışma takvimini tutan `work_center_capacities` tablosu ile fason atölyeler (`suppliers`) için günlük dikim kapasitesi ve lojistik tampon günlerini tutan `supplier_capacities` tablosu oluşturuldu.
+  2. **Sonlu Kapasite Günlük Kova (Daily Bucket) Çizelgeleme ve Darboğaz Motoru (`SchedulingService`):**
+     - Aktif üretim emirlerinin kalan yarı mamul yüklerini (`ProductionWip`: kalan kesim, kalan iç dikim, kalan kalite kontrol) ve aktif fason iş yüklerini (`SubcontractJob`) birleştirerek her istasyon ve fason atölyenin kuyruk süresini (iş günü) ve doluluk oranını (`%`) hesaplayan `analyze` metodu yazıldı.
+     - En yüksek iş günü yüküne sahip istasyon/atölye otomatik olarak **`BOTTLENECK` (Darboğaz)** olarak tespit edilip operasyonel aksiyon önerisi (ör. iç dikim darboğazında fason atölyeye iş kaydırma) üretildi.
+     - Aktif üretim emirlerini müşteri sipariş termin tarihine (**EDD — Earliest Due Date**, `order_schedule.due_date`) göre önceliklendirip Kesim → Dikim/Fason → Kalite Kontrol aşamalarının başlangıç ve bitiş tarihlerini, yeni üretim emri için önerilen tarihleri (`suggestNewProductionDates`) ve termin gecikme günlerini (`delayDays`) otomatik hesaplayan sonlu kapasite algoritması kuruldu.
+  3. **Masaüstü Arayüzü Entegrasyonu (`RegulonDesktop.java` & `ModuleScreens.java`):**
+     - **Production Planning** ekranına **`Auto-schedule active orders`** (tüm aktif üretim emirlerinin `plannedStart` / `plannedEnd` tarihlerini kapasite ve EDD önceliğine göre tek tıkla güncelleyen aksiyon), **`Configure work center capacities`** ve **`Configure workshop capacity`** butonları eklendi.
+     - Aynı ekrana **Capacity & bottleneck analysis** ve **Finite-capacity production schedule & bottleneck forecast** tabloları eklendi; **`+ Plan production`** formunda başlangıç ve bitiş tarihlerinin kapasite motoru tarafından otomatik önerilmesi sağlandı.
 
-4. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
+---
+
+### 5.5. Kalan Büyük ERP Yeteneği
+
+5. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
    - Mevcut yerel SQLite mimarisinin, yerel ağda (LAN) birden fazla kullanıcının aynı anda bağlanabileceği bir sunucu (HTTP/REST API + merkezi veritabanı) yapısına taşınması.
-5. **Otomatik Üretim Çizelgeleme ve Kapasite Planlama:**
-   - Kesim, dikim ve fason atölye kapasitelerine göre üretim emirlerinin başlangıç/bitiş tarihlerinin ve darboğazların otomatik hesaplanması.

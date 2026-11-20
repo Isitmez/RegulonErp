@@ -16,6 +16,7 @@ import com.regulon.shipment.domain.Shipment;
 import com.regulon.shipment.domain.ShipmentStatus;
 import com.regulon.security.domain.*;
 import com.regulon.settings.domain.*;
+import com.regulon.scheduling.domain.*;
 import javafx.collections.FXCollections;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -828,6 +829,13 @@ final class ModuleScreens {
 
     Node productionActions(TableView<DesktopQueries.ProductionRow> list) {
         return tools(action("+ Plan production", Permission.MANAGE_PRODUCTION, this::createProduction),
+                action("Auto-schedule active orders", Permission.MANAGE_PRODUCTION,
+                        () -> load(() -> b.scheduling().autoScheduleActiveOrders(s, LocalDate.now()),
+                                () -> app.navigate("Production Planning"))),
+                action("Configure work center capacities", Permission.MANAGE_PRODUCTION,
+                        this::configureWorkCenterCapacities),
+                action("Configure workshop capacity", Permission.MANAGE_PRODUCTION,
+                        this::configureSupplierCapacity),
                 selected("Start production", Permission.MANAGE_PRODUCTION, list,
                         row -> row.order().status() == ProductionStatus.PLANNED,
                         row -> load(() -> b.production().start(s, row.order().id()),
@@ -844,7 +852,7 @@ final class ModuleScreens {
         }
     }
 
-    private record CreateProductionOptions(List<PlanChoice> choices, String nextNumber, int leadDays) {
+    private record CreateProductionOptions(List<PlanChoice> choices, String nextNumber, LocalDate suggestedStart, LocalDate suggestedEnd) {
     }
 
     private void createProduction() {
@@ -856,14 +864,15 @@ final class ModuleScreens {
                     for (var line : b.orders().lines(s, order.id()))
                         for (var bom : all((limit, offset) -> b.boms().list(s, line.variantId(), limit, offset)))
                             options.add(new PlanChoice(order, line, bom,
-                                    b.products().getVariant(s, line.variantId()).sku()));
-            var settings = b.settings().get(s);
+                                     b.products().getVariant(s, line.variantId()).sku()));
+            long sampleQty = options.isEmpty() ? 100L : Math.max(1L, options.getFirst().line().quantity());
+            var dates = b.scheduling().suggestNewProductionDates(s, sampleQty, LocalDate.now());
             return new CreateProductionOptions(options, b.settings().suggestNextNumber(s, DocumentType.PRODUCTION_ORDER),
-                    settings.defaultProductionLeadDays());
+                    dates[0], dates[1]);
         }, options -> edit(form("Plan production").text("number", "Production order no.", options.nextNumber())
                 .pick("source", "Order / product / BOM", options.choices(), PlanChoice::title)
-                .text("quantity", "Planned (units)", "1").date("start", "Start", LocalDate.now())
-                .date("end", "End", LocalDate.now().plusDays(options.leadDays())), data -> {
+                .text("quantity", "Planned (units)", "1").date("start", "Start (capacity-suggested)", options.suggestedStart())
+                .date("end", "End (capacity-suggested)", options.suggestedEnd()), data -> {
                     var source = data.choice("source", PlanChoice.class);
                     String number = data.text("number");
                     long quantity = data.whole("quantity");
@@ -872,6 +881,91 @@ final class ModuleScreens {
                     load(() -> b.production().create(s, number, source.line().id(), source.bom().id(), quantity, start,
                             end), () -> app.navigate("Production Planning"));
                 }));
+    }
+
+    Node capacityAndSchedulingPanel() {
+        var box = new VBox(14);
+        app.run(() -> b.scheduling().analyze(s, LocalDate.now()), overview -> {
+            var bottleneckTable = table(overview.bottleneckRows(),
+                    col("Work center / Workshop", CapacityBottleneckRow::resourceName),
+                    col("Daily capacity", r -> Display.number(r.dailyCapacityUnits()) + " units/day"),
+                    col("Pending workload", r -> Display.number(r.pendingUnits()) + " units"),
+                    col("Queue (workdays)", r -> Display.number(r.backlogWorkDays()) + " day(s)"),
+                    col("Load %", r -> r.loadPercent() + "%"),
+                    col("Status", r -> r.bottleneck() ? "BOTTLENECK" : (r.pendingUnits() == 0 ? "IDLE" : "ACTIVE")),
+                    col("Operational recommendation", CapacityBottleneckRow::recommendation));
+            var scheduleTable = table(overview.schedulePlans(),
+                    col("Production", p -> "#" + p.productionOrderId() + " · " + p.productionNumber()),
+                    col("Customer order", p -> "#" + p.customerOrderId() + " · " + p.customerOrderNumber()),
+                    col("Cutting window", p -> p.cuttingStart() + " → " + p.cuttingEnd()),
+                    col("Sewing / Workshop window", p -> p.sewingStart() + " → " + p.sewingEnd()),
+                    col("Quality window", p -> p.qualityStart() + " → " + p.qualityEnd()),
+                    col("Order due date", p -> p.orderDueDate() == null ? "Not set" : p.orderDueDate().toString()),
+                    col("Schedule status", p -> p.delayDays() > 0 ? "DELAYED (" + p.delayDays() + "d)" : "ON TIME"),
+                    col("Limiting stage", ProductionSchedulePlan::bottleneckStage));
+            box.getChildren().setAll(
+                    panel("Capacity & bottleneck analysis — Primary bottleneck: " + overview.primaryBottleneckName(),
+                            bottleneckTable),
+                    panel("Finite-capacity production schedule & bottleneck forecast (EDD priority)",
+                            scheduleTable));
+        });
+        return box;
+    }
+
+    private void configureWorkCenterCapacities() {
+        app.run(() -> b.scheduling().workCenters(s), centers -> {
+            long cutCap = 400L, sewCap = 250L, qcCap = 500L;
+            boolean workSaturdays = true;
+            for (var wc : centers) {
+                if (wc.stage() == WorkCenterStage.CUTTING) {
+                    cutCap = wc.dailyCapacityUnits();
+                    workSaturdays = wc.workSaturdays();
+                } else if (wc.stage() == WorkCenterStage.SEWING) {
+                    sewCap = wc.dailyCapacityUnits();
+                } else if (wc.stage() == WorkCenterStage.QUALITY_CONTROL) {
+                    qcCap = wc.dailyCapacityUnits();
+                }
+            }
+            var f = form("Configure in-house work center capacities")
+                    .text("cutting", "Cutting daily capacity (units/day)", Long.toString(cutCap))
+                    .text("sewing", "Sewing daily capacity (units/day)", Long.toString(sewCap))
+                    .text("quality", "Quality control daily capacity (units/day)", Long.toString(qcCap))
+                    .check("saturdays", "Include Saturdays as working days (Sundays are always off)", workSaturdays);
+            edit(f, d -> {
+                long nextCut = d.whole("cutting");
+                long nextSew = d.whole("sewing");
+                long nextQc = d.whole("quality");
+                boolean sat = d.checked("saturdays");
+                load(() -> {
+                    b.scheduling().updateWorkCenter(s, WorkCenterStage.CUTTING, nextCut, sat);
+                    b.scheduling().updateWorkCenter(s, WorkCenterStage.SEWING, nextSew, sat);
+                    b.scheduling().updateWorkCenter(s, WorkCenterStage.QUALITY_CONTROL, nextQc, sat);
+                    return true;
+                }, () -> app.navigate("Production Planning"));
+            });
+        });
+    }
+
+    private void configureSupplierCapacity() {
+        app.run(() -> b.scheduling().supplierCapacities(s), suppliers -> {
+            if (suppliers.isEmpty()) {
+                app.showNotice("Create a supplier in Master Data first.");
+                return;
+            }
+            var first = suppliers.getFirst();
+            var f = form("Configure subcontract workshop capacity")
+                    .pick("supplier", "Workshop / supplier", suppliers, first,
+                            sp -> "#" + sp.supplierId() + " · " + sp.supplierName() + " (" + sp.dailyCapacityUnits() + " units/day)")
+                    .text("capacity", "Daily subcontract capacity (units/day)", Long.toString(first.dailyCapacityUnits()))
+                    .text("buffer", "Transport / handover buffer (workdays, 0–30)", Integer.toString(first.leadBufferDays()));
+            edit(f, d -> {
+                var selected = d.choice("supplier", SupplierCapacity.class);
+                long dailyCap = d.whole("capacity");
+                int buffer = (int) d.whole("buffer");
+                load(() -> b.scheduling().setSupplierCapacity(s, selected.supplierId(), dailyCap, buffer),
+                        () -> app.navigate("Production Planning"));
+            });
+        });
     }
 
     private void cutting() {

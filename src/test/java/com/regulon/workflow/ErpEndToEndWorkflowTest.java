@@ -9,6 +9,7 @@ import com.regulon.materials.domain.BomComponentInput;
 import com.regulon.orders.domain.OrderStatus;
 import com.regulon.purchasing.domain.PurchaseStatus;
 import com.regulon.purchasing.domain.ReceiptLineInput;
+import com.regulon.scheduling.domain.WorkCenterStage;
 import com.regulon.settings.domain.DocumentType;
 import com.regulon.settings.domain.SystemSettingsInput;
 import org.junit.jupiter.api.Test;
@@ -381,5 +382,85 @@ class ErpEndToEndWorkflowTest {
         assertEquals(1_000_000L, supAccount.totalDebitMinor());
         assertEquals(1_400_000L, supAccount.balanceMinor());
         assertEquals(2, backend.accounting().supplierLedger(s, supplier.id(), 50, 0).size());
+    }
+
+    @Test
+    void automaticProductionSchedulingCapacityAndBottleneckAnalysisWork() {
+        var config = new DatabaseConfig(tempDir.resolve("scheduling-workflow.db"), 5_000);
+        var backend = Backend.initialize(config);
+        char[] password = "AdminPassword123!".toCharArray();
+        backend.auth().bootstrapAdmin("admin", password);
+        var s = backend.auth().authenticate("admin", password);
+
+        // Configure work center capacities: Cutting = 300/day, Sewing = 100/day (bottleneck!), QC = 300/day
+        backend.scheduling().updateWorkCenter(s, WorkCenterStage.CUTTING, 300L, true);
+        backend.scheduling().updateWorkCenter(s, WorkCenterStage.SEWING, 100L, true);
+        backend.scheduling().updateWorkCenter(s, WorkCenterStage.QUALITY_CONTROL, 300L, true);
+
+        var customer = backend.customers().create(s, "CUST-SCH", "Takvim Tekstil", null, null);
+        var workshop = backend.suppliers().create(s, "SUP-SCH", "Fason Dikim Atolyesi", null, null);
+        backend.scheduling().setSupplierCapacity(s, workshop.id(), 150L, 1);
+
+        var fabric = backend.materials().create(s, "MAT-SCH", "Jersey Fabric", MaterialUnit.METER);
+        var product = backend.products().create(s, "HOOD-01", "Cotton Hoodie");
+        var variant = backend.products().createVariant(s, product.id(), "HOOD-01-L-GRY", "L", "GREY");
+        var bom = backend.boms().createVersion(s, variant.id(), "V1", List.of(new BomComponentInput(fabric.id(), 2_000)));
+
+        var anchor = java.time.LocalDate.of(2026, 11, 23); // Monday
+        var order1 = backend.orders().create(s, "SO-SCH-1", customer.id());
+        var line1 = backend.orders().addLine(s, order1.id(), variant.id(), 300);
+        backend.orders().confirm(s, order1.id());
+        // Tight due date on order1 (3 days later) to test delay detection
+        backend.fulfillment().scheduleOrder(s, order1.id(), anchor.plusDays(2));
+
+        var order2 = backend.orders().create(s, "SO-SCH-2", customer.id());
+        var line2 = backend.orders().addLine(s, order2.id(), variant.id(), 300);
+        backend.orders().confirm(s, order2.id());
+        backend.fulfillment().scheduleOrder(s, order2.id(), anchor.plusDays(15));
+
+        var prod1 = backend.production().create(s, "PROD-SCH-1", line1.id(), bom.id(), 300, anchor, anchor.plusDays(1));
+        var prod2 = backend.production().create(s, "PROD-SCH-2", line2.id(), bom.id(), 300, anchor, anchor.plusDays(1));
+
+        // Analyze workload & bottlenecks:
+        // Total pending = 600 units -> Cutting = 2 days (300/day), Sewing = 6 days (100/day), QC = 2 days (300/day)
+        var overview = backend.scheduling().analyze(s, anchor);
+        assertEquals(6L, overview.maxBacklogDays());
+        assertTrue(overview.primaryBottleneckName().contains("Sewing Department"));
+
+        var sewingRow = overview.bottleneckRows().stream()
+                .filter(r -> "SEWING".equals(r.resourceKey()))
+                .findFirst().orElseThrow();
+        assertTrue(sewingRow.bottleneck());
+        assertEquals(600L, sewingRow.pendingUnits());
+        assertEquals(6L, sewingRow.backlogWorkDays());
+
+        // Plan 1 (300 units): Cutting = 1 day (Nov 23), Sewing = 3 days (Nov 23..Nov 25), QC = 1 day (Nov 25)
+        // Due date is Nov 25 -> delayDays = 0; Plan 2 finishes later
+        var plan1 = overview.schedulePlans().getFirst();
+        assertEquals(prod1.id(), plan1.productionOrderId());
+        assertTrue(plan1.plannedEnd().isAfter(anchor.plusDays(1)));
+
+        // Auto-schedule active orders updates plannedStart and plannedEnd in production_orders
+        var rescheduled = backend.scheduling().autoScheduleActiveOrders(s, anchor);
+        assertEquals(2, rescheduled.size());
+        var updatedProd2 = backend.production().get(s, prod2.id());
+        assertEquals(rescheduled.get(1).plannedStart(), updatedProd2.plannedStart());
+        assertEquals(rescheduled.get(1).plannedEnd(), updatedProd2.plannedEnd());
+        assertTrue(updatedProd2.plannedEnd().isAfter(updatedProd2.plannedStart()));
+
+        // Subcontract 150 units of prod2 to workshop -> in-house sewing backlog drops from 600 to 450 units (5 workdays)
+        backend.subcontract().create(s, "SUB-SCH-1", prod2.id(), workshop.id(), 150, updatedProd2.plannedEnd(), 10_000L);
+        var afterSub = backend.scheduling().analyze(s, anchor);
+        var sewingAfterSub = afterSub.bottleneckRows().stream()
+                .filter(r -> "SEWING".equals(r.resourceKey()))
+                .findFirst().orElseThrow();
+        assertEquals(450L, sewingAfterSub.pendingUnits());
+        assertEquals(5L, sewingAfterSub.backlogWorkDays());
+
+        var workshopRow = afterSub.bottleneckRows().stream()
+                .filter(r -> r.resourceKey().equals("SUPPLIER:" + workshop.id()))
+                .findFirst().orElseThrow();
+        assertEquals(150L, workshopRow.pendingUnits());
+        assertEquals(1L, workshopRow.backlogWorkDays());
     }
 }
