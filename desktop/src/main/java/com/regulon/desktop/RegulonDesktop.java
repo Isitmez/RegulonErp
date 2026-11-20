@@ -189,12 +189,12 @@ public final class RegulonDesktop extends Application {
         VBox.setMargin(logo, new Insets(2, 0, 10, 0));
         nav.getChildren().addAll(logo, label("OVERVIEW", "nav-caption"));
         var items = new VBox(1); navigation.clear();
-        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration", "Settings")) {
+        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Invoicing & Ledger", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration", "Settings")) {
             if ((name.equals("Administration") || name.equals("Settings")) && !permissions.contains(Permission.MANAGE_USERS)) continue;
             if (name.equals("Production Planning")) items.getChildren().add(label("PRODUCTION OPERATIONS", "nav-group"));
             if (name.equals("Reports")) items.getChildren().add(label("WORKSPACE", "nav-group"));
             var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(10);
-            item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; default -> "nav-" + ModuleScreens.key(name); });
+            item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Invoicing & Ledger" -> "nav-accounting"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; default -> "nav-" + ModuleScreens.key(name); });
             items.getChildren().add(item); navigation.add(item);
         }
         var navScroll = new ScrollPane(items); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
@@ -250,6 +250,7 @@ public final class RegulonDesktop extends Application {
             case "Returns & Rework" -> new CollectionReturnScreens(this).returns();
             case "Subcontracting" -> new TransferSubcontractScreens(this).subcontract();
             case "Delivery Tracking" -> new FulfillmentScreens(this).showShipments();
+            case "Invoicing & Ledger" -> new AccountingScreens(this).show();
             default -> modules.show(name);
         }
     }
@@ -380,12 +381,24 @@ public final class RegulonDesktop extends Application {
             if (!detail.lines().isEmpty()) { var first = detail.lines().getFirst(); identity.getChildren().add(images.thumbnail(first.productId(), first.productCode(), 64)); }
             identity.getChildren().addAll(new VBox(5, label(detail.row().order().orderNumber() + " · " + detail.row().customer(), "section-title"), label(Display.number(detail.ordered()) + " units - " + detail.lines().size() + " order lines", "muted")), label(Display.status(detail.row().order().status()), "status-chip"));
             var costs = detail.costs();
-            var costPane = panel("Cost summary",
-                    label("Estimated: " + (costs.estimatedProductionCount() == 0 ? "Not recorded" : Display.money(costs.estimatedTotalMinor())), "section-title"),
-                    label("Recorded actual costs: " + (costs.materialCostedProductionCount() == 0 && costs.operationEntryCount() == 0
+            var prof = detail.profitability();
+            var costPane = panel("Sales pricing, costing & profitability summary",
+                    label("Net sales (excl. VAT): " + (prof.pricedLineCount() == 0 ? "Not priced" : Display.money(prof.netSalesMinor())
+                            + " · VAT: " + Display.money(prof.vatMinor()) + " · Grand total (incl. VAT): " + Display.money(prof.totalSalesMinor())), "section-title"),
+                    label("Sales invoice: " + (prof.invoiceIssued() ? prof.invoiceNumber() : "Not issued"), "muted"),
+                    label("Estimated production cost: " + (costs.estimatedProductionCount() == 0 ? "Not recorded" : Display.money(costs.estimatedTotalMinor())), "section-title"),
+                    label("Recorded actual production cost: " + (costs.materialCostedProductionCount() == 0 && costs.operationEntryCount() == 0
                             ? "Not recorded" : Display.money(costs.actualTotalMinor())), "section-title"),
-                    note("Cost estimates: " + costs.estimatedProductionCount() + " / " + costs.productionCount() + " production orders - Material cost records: "
-                            + costs.materialCostedProductionCount() + " / " + costs.productionCount() + " production orders. Incomplete records do not represent the total cost."));
+                    label("Estimated gross profit (Net sales − Est. cost): "
+                            + (!prof.fullyPriced() || costs.estimatedProductionCount() == 0 ? "Requires full line pricing & cost estimate"
+                                    : Display.money(prof.estimatedProfitMinor())), "section-title"),
+                    label("Actual gross profit (Net sales − Actual cost): "
+                            + (!prof.fullyPriced() || !prof.actualCostRecorded() ? "Requires full line pricing & actual cost records"
+                                    : Display.money(prof.actualProfitMinor()) + " (" + Display.percentBp(prof.actualMarginBp()) + " margin)"), "section-title"),
+                    note("Priced order lines: " + prof.pricedLineCount() + " / " + prof.totalLineCount()
+                            + " · Cost estimates: " + costs.estimatedProductionCount() + " / " + costs.productionCount()
+                            + " production orders · Material cost records: " + costs.materialCostedProductionCount() + " / " + costs.productionCount()
+                            + " production orders. Profitability uses net sales excluding VAT."));
             var shipments = table(detail.shipments(), col("Shipments", s -> s.shipmentNumber()),
                     col("Status", s -> Display.status(s.status())), col("Quantity", s -> Display.number(s.items().stream().mapToLong(i -> i.quantity()).sum())),
                     col("Posted (UTC+3)", s -> s.postedAt() == null ? "—" : Display.time(s.postedAt())));
@@ -549,7 +562,12 @@ public final class RegulonDesktop extends Application {
     private TableView<DesktopQueries.LineRow> lineTable(DesktopQueries.OrderDetail detail) {
         var table = table(detail.lines(), col("Variant", DesktopQueries.LineRow::variant),
                 col("Ordered", r -> Display.number(r.line().orderedQuantity())), col("Shipped", r -> Display.number(r.line().shippedQuantity())),
-                col("Remaining", r -> Display.number(r.line().remainingQuantity())));
+                col("Remaining", r -> Display.number(r.line().remainingQuantity())),
+                col("Unit price", r -> r.pricing() == null ? "—" : Display.money(r.pricing().unitPriceMinor())),
+                col("Disc.", r -> r.pricing() == null ? "—" : Display.percentBp(r.pricing().discountBp())),
+                col("VAT", r -> r.pricing() == null ? "—" : Display.percentBp(r.pricing().vatBp())),
+                col("Net (TRY)", r -> r.pricing() == null ? "—" : Display.money(r.pricing().netMinor())),
+                col("Total (TRY)", r -> r.pricing() == null ? "—" : Display.money(r.pricing().totalMinor())));
         addProductColumn(table, DesktopQueries.LineRow::productId, DesktopQueries.LineRow::productCode, DesktopQueries.LineRow::product, r -> r.line().sku());
         return table;
     }

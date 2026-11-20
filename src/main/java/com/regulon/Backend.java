@@ -48,6 +48,8 @@ import com.regulon.reporting.persistence.ReportingRepository;
 import com.regulon.maintenance.application.BackupService;
 import com.regulon.settings.application.SettingsService;
 import com.regulon.settings.persistence.SettingsRepository;
+import com.regulon.accounting.application.AccountingService;
+import com.regulon.accounting.persistence.AccountingRepository;
 
 /** Composition root shared by the demo and desktop. Owns no long-lived JDBC resources. */
 public final class Backend {
@@ -78,6 +80,7 @@ public final class Backend {
     private final ReportingService reports;
     private final BackupService backups;
     private final SettingsService settings;
+    private final AccountingService accounting;
 
     private Backend(TransactionManager transactions,SqliteConnectionFactory connections) {
         this.transactions = transactions;
@@ -124,6 +127,7 @@ public final class Backend {
         reports = new ReportingService(transactions,authorization,new ReportingRepository());
         backups = new BackupService(transactions,authorization,connections,securityRepository,clock);
         settings = new SettingsService(transactions,authorization,new SettingsRepository());
+        accounting = new AccountingService(transactions,authorization,new AccountingRepository(),costing);
     }
 
     public static Backend initialize(DatabaseConfig config) {
@@ -163,4 +167,5 @@ public final class Backend {
     public ReportingService reports() { return reports; }
     public BackupService backups() { return backups; }
     public SettingsService settings() { return settings; }
+    public AccountingService accounting() { return accounting; }
 }

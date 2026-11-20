@@ -1,7 +1,7 @@
 # REGULON ERP — Eksikler, Taslak Noktalar ve İyileştirme Yol Haritası
 
 **Tarih:** 20 Kasım 2026  
-**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V010`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
+**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V011`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
 
 Bu rapor, yeni özellik ve modül geliştirmelerine başlamadan önce projede **yarım kalmış**, **backend'de yazılıp arayüze bağlanmamış**, **taslak/eksik bırakılmış** veya **henüz tasarlanmamış** noktaları öncelik sırasına göre listeler.
 
@@ -158,11 +158,24 @@ Dokümantasyonda (`desktop/README.md` satır 76) mevcut sürümün kapsamı dı�
 
 ---
 
-### 5.3. – 5.5. Kalan Büyük ERP Yetenekleri
+### 5.3. [Tamamlandı] Satış Fiyatlandırması, Faturalama ve Cari Hesap (Muhasebe) Modülü
+- **Detaylı Plan:** [FIYATLANDIRMA_FATURA_CARI_PLANI.md](FIYATLANDIRMA_FATURA_CARI_PLANI.md)
+- **Konum:** `V011__sales_pricing_invoicing_ledger.sql`, `MigrationRunner.java`, `PricingMath.java`, `LinePricing.java`, `OrderProfitability.java`, `CommercialInvoice.java`, `AccountLedgerEntry.java`, `PartyAccountSummary.java`, `AccountingRepository.java`, `AccountingService.java`, `AccountingScreens.java`, `RegulonDesktop.java`, `DesktopQueries.java`, `ModuleScreens.java`, `ReportCenter.java`, `ErpDemo.java` ve `ErpEndToEndWorkflowTest.java`
+- **Uygulanan Mimari ve İyileştirme Adımları:**
+  1. **Veritabanı Fiyatlandırma, Fatura ve Cari Defter Şeması (`V011__sales_pricing_invoicing_ledger.sql`):** Mevcut sipariş ve satın alma şemasını bozmadan `order_line_pricing`, `purchase_line_pricing`, değişmezlik (immutable trigger) korumalı `commercial_invoices` (`SALES` / `PURCHASE`) ve `account_ledger_entries` (`SALES_INVOICE`, `PURCHASE_INVOICE`, `COLLECTION`, `PAYMENT`) tabloları oluşturuldu.
+  2. **Kuruş (`MinorMoney`) ve Baz Puan (`PricingMath`) Finansal Hesaplama Motoru:** `float`/`double` kullanmadan birim fiyat, iskonto baz puanı (`0..10000 bp`) ve KDV baz puanı (`0..10000 bp`) üzerinden tam adetli satış satırları ve binde birlik ölçekli satın alma satırları için `HALF_UP` yuvarlamalı brüt, iskonto, net, KDV ve genel toplam hesaplamaları sağlandı.
+  3. **Sipariş Karlılık Analizi (`OrderProfitability`) ve Maliyet (`Costing`) Entegrasyonu:**
+     - **Order Details** ekranında sipariş satırlarına birim fiyat, iskonto (%) ve KDV (%) tanımlayan **`Set line price`** aksiyonu ile **Sales pricing, costing & profitability summary** paneli eklendi. KDV hariç net satış tutarı (`netSalesMinor`) üzerinden tahmini/gerçekleşen üretim maliyetleri düşülerek brüt kâr (`actualProfitMinor`) ve kâr marjı (`%`) hesaplandı.
+     - **Purchasing** ekranında satın alma satırlarına birim alış fiyatı tanımlama (`Set line price`) eklendi ve kaydedilen son alış fiyatlarının **Costing** ekranındaki maliyet tahmini / gerçekleşen malzeme maliyeti formlarına otomatik varsayılan birim maliyet olarak gelmesi sağlandı.
+  4. **Bağımsız `Invoicing & Ledger` (Faturalama ve Cari Hesap) Ekranı (`AccountingScreens.java`):**
+     - Sol menüye eklenen **`Invoicing & Ledger`** ekranında **Invoices** (Satış ve Alış Faturası Kesme), **Customer Accounts (Receivables)** (Müşteri Borç/Alacak/Bakiye Özeti, Tahsilat Girişi ve Cari Ekstre) ve **Supplier Accounts (Payables)** (Tedarikçi Alacak/Borç/Bakiye Özeti, Ödeme Girişi ve Cari Ekstre) sekmeleri kullanıma açıldı.
+     - **Reports → Costs** raporuna `Net sales TRY`, `Grand total TRY`, `Actual profit TRY` ve `Margin %` sütunları eklendi.
 
-3. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
+---
+
+### 5.4. – 5.5. Kalan Büyük ERP Yetenekleri
+
+4. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
    - Mevcut yerel SQLite mimarisinin, yerel ağda (LAN) birden fazla kullanıcının aynı anda bağlanabileceği bir sunucu (HTTP/REST API + merkezi veritabanı) yapısına taşınması.
-4. **Satış Fiyatlandırması, Faturalama ve Cari Hesap (Muhasebe) Modülü:**
-   - Müşteri sipariş satırlarına birim satış fiyatı, iskonto, KDV ve toplam sipariş tutarı eklenmesi; tedarikçi satın alma fiyatlarının sipariş aşamasında kaydedilmesi ve sipariş karlılık (satış tutarı − gerçekleşen üretim maliyeti) analizi.
 5. **Otomatik Üretim Çizelgeleme ve Kapasite Planlama:**
    - Kesim, dikim ve fason atölye kapasitelerine göre üretim emirlerinin başlangıç/bitiş tarihlerinin ve darboğazların otomatik hesaplanması.

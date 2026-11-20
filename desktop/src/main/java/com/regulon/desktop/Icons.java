@@ -26,7 +26,7 @@ final class Icons {
             case "Cutting" -> "M6 8 A3 3 0 1 0 5.9 8 M6 12 A3 3 0 1 0 5.9 12 M8 8 L18 2 M8 12 L18 18 M10 10 L14 10";
             case "Sewing" -> "M3 15 V8 H10 V4 H15 L17 7 V13 H12 V9 H7 V15 M1 18 H19 M14 13 V16";
             case "Quality Control" -> "M10 2 L17 5 V11 Q17 16 10 19 Q3 16 3 11 V5 Z M6 10 L9 13 L14 7";
-            case "Costing" -> "M3 5 C3 1 17 1 17 5 C17 9 3 9 3 5 M3 5 V10 C3 14 17 14 17 10 V5 M3 10 V15 C3 19 17 19 17 15 V10";
+            case "Costing", "Invoicing & Ledger" -> "M3 5 C3 1 17 1 17 5 C17 9 3 9 3 5 M3 5 V10 C3 14 17 14 17 10 V5 M3 10 V15 C3 19 17 19 17 15 V10";
             case "Shipments" -> "M2 4 H12 V15 H2 Z M12 8 H16 L19 12 V15 H12 M5 18 A2 2 0 1 0 5 14 M16 18 A2 2 0 1 0 16 14";
             case "Reports" -> "M3 18 V11 M8 18 V6 M13 18 V9 M18 18 V2";
             case "Products", "Master Data" -> "M3 3 H9 V9 H3 Z M12 3 H18 V9 H12 Z M3 12 H9 V18 H3 Z M12 12 H18 V18 H12 Z";

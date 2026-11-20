@@ -21,6 +21,8 @@ final class Display {
         return format.format(BigDecimal.valueOf(minor, 2));
     }
     static String quantity(long value) { return BigDecimal.valueOf(value, 3).stripTrailingZeros().toPlainString(); }
+    static String percentBp(int basisPoints) { return BigDecimal.valueOf(basisPoints, 2).stripTrailingZeros().toPlainString() + "%"; }
+    static String decimalMinor(long minor) { return BigDecimal.valueOf(minor, 2).stripTrailingZeros().toPlainString(); }
     static String status(Enum<?> status) {
         return switch (status.name()) {
             case "DRAFT" -> "Draft";

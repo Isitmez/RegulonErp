@@ -215,6 +215,22 @@ public final class ErpDemo {
         backend.subcontract().send(admin,subJob.id());
         backend.subcontract().receive(admin,"DEMO-SUB-REC-01",subJob.id(),20,0);
         backend.subcontract().postCost(admin,subJob.id());
+
+        for(var line:backend.orders().lines(admin,orderId)) {
+            backend.accounting().setOrderLinePricing(admin,line.id(),450L,0,2_000);
+        }
+        var demoPurchase=backend.purchasing().list(admin,10,0).getFirst();
+        for(var pLine:demoPurchase.lines()) {
+            backend.accounting().setPurchaseLinePricing(admin,pLine.id(),100L,0,2_000);
+        }
+        backend.accounting().issueSalesInvoice(admin,"DEMO-INV-SALES-KEY","DEMO-INV-S-01",orderId,
+                "500 Cotton T-shirts sales invoice");
+        backend.accounting().issuePurchaseInvoice(admin,"DEMO-INV-PURCH-KEY","DEMO-INV-P-01",demoPurchase.id(),
+                "780m Cotton fabric purchase invoice");
+        backend.accounting().recordCustomerCollection(admin,"DEMO-COL-KEY-01",customerId,"DEMO-COL-01",150_000L,
+                "Initial bank wire collection for DEMO-SO-500");
+        backend.accounting().recordSupplierPayment(admin,"DEMO-PAY-KEY-01",supplierId,"DEMO-PAY-01",50_000L,
+                "Partial fabric supplier payment for DEMO-PO-FABRIC");
     }
 
     /** IDs and totals are read from the persisted workflow rather than assumed generated identities. */

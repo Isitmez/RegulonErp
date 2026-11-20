@@ -287,4 +287,99 @@ class ErpEndToEndWorkflowTest {
         var events = backend.history().list(s, "Anadolu Tekstil", "Settings", 50, 0);
         assertTrue(events.stream().anyMatch(e -> "UPDATED".equals(e.action())));
     }
+
+    @Test
+    void salesPricingPurchasePricingInvoicingLedgerAndOrderProfitabilityWork() {
+        var config = new DatabaseConfig(tempDir.resolve("accounting-workflow.db"), 5_000);
+        var backend = Backend.initialize(config);
+        char[] password = "AdminPassword123!".toCharArray();
+        backend.auth().bootstrapAdmin("admin", password);
+        var s = backend.auth().authenticate("admin", password);
+
+        var customer = backend.customers().create(s, "CUST-FIN", "Finans Tekstil A.S.", null, null);
+        var supplier = backend.suppliers().create(s, "SUP-FIN", "Iplik Tedarik Ltd.", null, null);
+        var warehouse = backend.warehouses().create(s, "WH-FIN", "Merkez Depo");
+        var fabric = backend.materials().create(s, "MAT-FIN", "Combed Cotton", MaterialUnit.METER);
+        var product = backend.products().create(s, "SHIRT-01", "Oxford Shirt");
+        var variant = backend.products().createVariant(s, product.id(), "SHIRT-01-M-WHT", "M", "WHITE");
+        var bom = backend.boms().createVersion(s, variant.id(), "V1", List.of(new BomComponentInput(fabric.id(), 2_000)));
+
+        // Customer order: 100 units
+        var order = backend.orders().create(s, "SO-FIN-01", customer.id());
+        var orderLine = backend.orders().addLine(s, order.id(), variant.id(), 100);
+        // Unit sales price: 500.00 TRY (50_000 minor), 10% discount (1000 bp), 20% VAT (2000 bp)
+        // Gross = 5_000_000, Discount = 500_000, Net = 4_500_000, VAT = 900_000, Total = 5_400_000
+        var salesPricing = backend.accounting().setOrderLinePricing(s, orderLine.id(), 50_000L, 1_000, 2_000);
+        assertEquals(4_500_000L, salesPricing.netMinor());
+        assertEquals(5_400_000L, salesPricing.totalMinor());
+        backend.orders().confirm(s, order.id());
+
+        // Purchase order from MRP shortages: 200.000 meters required
+        var po = backend.requirements().createPurchaseOrder(s, order.id(), Map.of(orderLine.id(), bom.id()),
+                warehouse.id(), "PO-FIN-01", supplier.id());
+        var poLine = po.lines().getFirst();
+        // Unit purchase price: 100.00 TRY/m (10_000 minor), 0% discount, 20% VAT (2000 bp)
+        // Gross = 2_000_000, Net = 2_000_000, VAT = 400_000, Total = 2_400_000
+        var purchasePricing = backend.accounting().setPurchaseLinePricing(s, poLine.id(), 10_000L, 0, 2_000);
+        assertEquals(2_000_000L, purchasePricing.netMinor());
+        assertEquals(2_400_000L, purchasePricing.totalMinor());
+        assertEquals(10_000L, backend.accounting().latestMaterialPurchasePrices(s).get(fabric.id()));
+
+        backend.purchasing().placeOrder(s, po.id());
+        var receipt = backend.purchasing().receive(s, po.id(), "REC-FIN-01", warehouse.id(),
+                List.of(new ReceiptLineInput(poLine.id(), "LOT-FIN-1", "ROLL-1", 200_000L)));
+        long lotId = receipt.lines().getFirst().lotId();
+
+        // Production & Costing: 200m * 100 TRY = 2_000_000 material cost + 500_000 operation cost = 2_500_000 total actual cost
+        var today = java.time.LocalDate.now();
+        var prod = backend.production().create(s, "PROD-FIN-01", orderLine.id(), bom.id(), 100, today, today.plusDays(7));
+        backend.costing().estimate(s, "EST-FIN-01", prod.id(), Map.of(fabric.id(), 10_000L), 400_000L);
+        backend.production().start(s, prod.id());
+        var cut = backend.cutting().create(s, "CUT-FIN-01", prod.id(), 100);
+        var alloc = backend.cutting().allocate(s, cut.id(), lotId, 200_000L);
+        backend.cutting().complete(s, "CUT-POST-FIN-01", cut.id(), 100,
+                List.of(new com.regulon.cutting.domain.CuttingConsumptionInput(alloc.id(), 200_000L, 0L)));
+        backend.costing().recordMaterialCosts(s, "MAT-COST-FIN-01", prod.id(), Map.of(fabric.id(), 10_000L));
+        backend.costing().recordOperationCost(s, "OP-COST-FIN-01", prod.id(), "Cutting & sewing labor", 500_000L);
+
+        // Verify Order Profitability:
+        // Net sales = 4_500_000; Estimated cost = 2_400_000 -> Estimated profit = 2_100_000
+        // Actual cost = 2_500_000 -> Actual profit = 2_000_000 (44.44% = 4444 bp)
+        var prof = backend.accounting().orderProfitability(s, order.id());
+        assertTrue(prof.fullyPriced());
+        assertTrue(prof.actualCostRecorded());
+        assertEquals(4_500_000L, prof.netSalesMinor());
+        assertEquals(5_400_000L, prof.totalSalesMinor());
+        assertEquals(2_400_000L, prof.estimatedCostMinor());
+        assertEquals(2_500_000L, prof.actualCostMinor());
+        assertEquals(2_100_000L, prof.estimatedProfitMinor());
+        assertEquals(2_000_000L, prof.actualProfitMinor());
+        assertEquals(4_444, prof.actualMarginBp());
+
+        // Issue Sales Invoice & Purchase Invoice
+        var salesInv = backend.accounting().issueSalesInvoice(s, "INV-S-KEY-1", "INV-S-FIN-01", order.id(), "Oxford shirt invoice");
+        assertEquals(5_400_000L, salesInv.totalMinor());
+        // Cannot change pricing after invoice is issued
+        assertThrows(RegulonException.class,
+                () -> backend.accounting().setOrderLinePricing(s, orderLine.id(), 60_000L, 0, 2_000));
+
+        var purchInv = backend.accounting().issuePurchaseInvoice(s, "INV-P-KEY-1", "INV-P-FIN-01", po.id(), "Fabric purchase invoice");
+        assertEquals(2_400_000L, purchInv.totalMinor());
+
+        // Customer collection (3_000_000 minor) -> remaining receivable balance = 5_400_000 - 3_000_000 = 2_400_000
+        backend.accounting().recordCustomerCollection(s, "COL-KEY-1", customer.id(), "COL-FIN-01", 3_000_000L, "Wire transfer");
+        var custAccount = backend.accounting().customerAccounts(s).getFirst();
+        assertEquals(5_400_000L, custAccount.totalDebitMinor());
+        assertEquals(3_000_000L, custAccount.totalCreditMinor());
+        assertEquals(2_400_000L, custAccount.balanceMinor());
+        assertEquals(2, backend.accounting().customerLedger(s, customer.id(), 50, 0).size());
+
+        // Supplier payment (1_000_000 minor) -> remaining payable balance = 2_400_000 - 1_000_000 = 1_400_000
+        backend.accounting().recordSupplierPayment(s, "PAY-KEY-1", supplier.id(), "PAY-FIN-01", 1_000_000L, "EFT payment");
+        var supAccount = backend.accounting().supplierAccounts(s).getFirst();
+        assertEquals(2_400_000L, supAccount.totalCreditMinor());
+        assertEquals(1_000_000L, supAccount.totalDebitMinor());
+        assertEquals(1_400_000L, supAccount.balanceMinor());
+        assertEquals(2, backend.accounting().supplierLedger(s, supplier.id(), 50, 0).size());
+    }
 }

@@ -249,6 +249,25 @@ final class ModuleScreens {
         var confirm = action("Confirm order", Permission.MANAGE_ORDERS,
                 () -> load(() -> b.orders().confirm(s, order.id()), () -> app.orderDetail(order.id())));
         confirm.setDisable(!draft || lines.getItems().isEmpty());
+        var setPrice = selected("Set line price", Permission.MANAGE_ORDERS, lines,
+                ignored -> order.status() != OrderStatus.CANCELLED, row -> {
+                    var currentPricing = row.pricing();
+                    String initPrice = currentPricing == null ? "0" : Display.decimalMinor(currentPricing.unitPriceMinor());
+                    String initDisc = currentPricing == null ? "0" : Display.decimalMinor(currentPricing.discountBp());
+                    String initVat = currentPricing == null ? "20" : Display.decimalMinor(currentPricing.vatBp());
+                    edit(form("Sales line pricing - #" + row.line().orderLineId() + " · " + row.line().sku())
+                            .text("unitPrice", "Unit sales price (TRY, excl. VAT)", initPrice)
+                            .text("discount", "Discount (%)", initDisc)
+                            .text("vat", "VAT (%)", initVat),
+                            data -> {
+                                long unitPriceMinor = data.money("unitPrice");
+                                int discountBp = (int) data.money("discount");
+                                int vatBp = (int) data.money("vat");
+                                load(() -> b.accounting().setOrderLinePricing(s, row.line().orderLineId(),
+                                        unitPriceMinor, discountBp, vatBp),
+                                        () -> app.orderDetail(order.id()));
+                            });
+                });
         var cancel = action("Cancel order", Permission.MANAGE_ORDERS,
                 () -> load(() -> b.orders().cancel(s, order.id()), () -> app.orderDetail(order.id())));
         cancel.setDisable(!(draft || order.status() == OrderStatus.CONFIRMED));
@@ -256,9 +275,11 @@ final class ModuleScreens {
             control.setVisible(draft && app.can(Permission.MANAGE_ORDERS));
             control.setManaged(control.isVisible());
         }
+        setPrice.setVisible(order.status() != OrderStatus.CANCELLED && app.can(Permission.MANAGE_ORDERS));
+        setPrice.setManaged(setPrice.isVisible());
         cancel.setVisible((draft || order.status() == OrderStatus.CONFIRMED) && app.can(Permission.MANAGE_ORDERS));
         cancel.setManaged(cancel.isVisible());
-        return tools(add, update, remove, confirm, cancel);
+        return tools(add, update, remove, setPrice, confirm, cancel);
     }
 
     private record RequirementData(List<CustomerOrder> orders, List<Warehouse> warehouses, List<Material> materials) {
@@ -497,6 +518,9 @@ final class ModuleScreens {
     private record PurchaseRow(PurchaseOrder order, String supplier, MrpPurchaseLink mrpLink) {
     }
 
+    private record PurchaseDetailData(Map<Long, String> names, Map<Long, com.regulon.accounting.domain.LinePricing> pricings) {
+    }
+
     private void purchasing() {
         var content = app.page("Purchasing", "Purchase orders, MRP source order traceability, material lines and warehouse receipts.");
         app.run(() -> {
@@ -526,14 +550,23 @@ final class ModuleScreens {
                     var names = new HashMap<Long, String>();
                     for (var line : row.order().lines())
                         names.put(line.materialId(), "#" + line.materialId() + " · " + b.materials().get(s, line.materialId()).name());
-                    return names;
-                }, names -> {
+                    var pricings = b.accounting().purchaseLinePricings(s, row.order().id());
+                    return new PurchaseDetailData(names, pricings);
+                }, detailData -> {
+                    var names = detailData.names();
+                    var pricings = detailData.pricings();
                     var lineTable = table(row.order().lines(),
                             col("Line", l -> "#" + l.id()),
                             col("Material", l -> names.get(l.materialId())),
                             col("Order", l -> Display.quantity(l.quantity())),
-                            col("Received", l -> Display.quantity(l.receivedQuantity())));
+                            col("Received", l -> Display.quantity(l.receivedQuantity())),
+                            col("Unit price", l -> pricings.containsKey(l.id()) ? Display.money(pricings.get(l.id()).unitPriceMinor()) : "—"),
+                            col("Disc.", l -> pricings.containsKey(l.id()) ? Display.percentBp(pricings.get(l.id()).discountBp()) : "—"),
+                            col("VAT", l -> pricings.containsKey(l.id()) ? Display.percentBp(pricings.get(l.id()).vatBp()) : "—"),
+                            col("Net (TRY)", l -> pricings.containsKey(l.id()) ? Display.money(pricings.get(l.id()).netMinor()) : "—"),
+                            col("Total (TRY)", l -> pricings.containsKey(l.id()) ? Display.money(pricings.get(l.id()).totalMinor()) : "—"));
                     boolean draft = row.order().status() == PurchaseStatus.DRAFT;
+                    boolean notCancelled = row.order().status() != PurchaseStatus.CANCELLED;
                     var editLine = selected("Edit line quantity", Permission.MANAGE_PURCHASING, lineTable, l -> draft, l -> edit(
                             form("Purchase line quantity - #" + l.id())
                                     .text("quantity", "Quantity (material unit)", Display.quantity(l.quantity())),
@@ -546,12 +579,31 @@ final class ModuleScreens {
                         b.purchasing().removeLine(s, row.order().id(), l.id());
                         return true;
                     }, () -> app.navigate("Purchasing")));
+                    var setLinePrice = selected("Set line price", Permission.MANAGE_PURCHASING, lineTable, l -> notCancelled, l -> {
+                        var currentPricing = pricings.get(l.id());
+                        String initPrice = currentPricing == null ? "0" : Display.decimalMinor(currentPricing.unitPriceMinor());
+                        String initDisc = currentPricing == null ? "0" : Display.decimalMinor(currentPricing.discountBp());
+                        String initVat = currentPricing == null ? "20" : Display.decimalMinor(currentPricing.vatBp());
+                        edit(form("Purchase line pricing - #" + l.id() + " · " + names.get(l.materialId()))
+                                .text("unitPrice", "Unit purchase price per base unit (TRY, excl. VAT)", initPrice)
+                                .text("discount", "Discount (%)", initDisc)
+                                .text("vat", "VAT (%)", initVat),
+                                data -> {
+                                    long unitPriceMinor = data.money("unitPrice");
+                                    int discountBp = (int) data.money("discount");
+                                    int vatBp = (int) data.money("vat");
+                                    load(() -> b.accounting().setPurchaseLinePricing(s, l.id(), unitPriceMinor, discountBp, vatBp),
+                                            () -> app.navigate("Purchasing"));
+                                });
+                    });
                     for (var control : List.of(editLine, removeLine)) {
                         control.setVisible(draft && app.can(Permission.MANAGE_PURCHASING));
                         control.setManaged(control.isVisible());
                     }
-                    var panelBox = draft && app.can(Permission.MANAGE_PURCHASING)
-                            ? panel("Material lines", tools(editLine, removeLine), lineTable)
+                    setLinePrice.setVisible(notCancelled && app.can(Permission.MANAGE_PURCHASING));
+                    setLinePrice.setManaged(setLinePrice.isVisible());
+                    var panelBox = notCancelled && app.can(Permission.MANAGE_PURCHASING)
+                            ? panel("Material lines", tools(editLine, removeLine, setLinePrice), lineTable)
                             : panel("Material lines", lineTable);
                     detail.getChildren().setAll(panelBox);
                 });
@@ -1139,17 +1191,23 @@ final class ModuleScreens {
                 }));
     }
 
+    private record CostRateOptions(Map<Long, Material> materials, Map<Long, Long> latestPurchasePrices) {
+    }
+
     private void costRates(ProductionOrder production, boolean actual) {
         app.run(() -> {
             var names = new LinkedHashMap<Long, Material>();
             for (var line : b.production().materials(s, production.id()))
                 names.put(line.materialId(), b.materials().get(s, line.materialId()));
-            return names;
-        }, materials -> {
+            return new CostRateOptions(names, b.accounting().latestMaterialPurchasePrices(s));
+        }, options -> {
+            var materials = options.materials();
+            var latestPrices = options.latestPurchasePrices();
             var f = form(actual ? "Actual material cost" : "Cost estimate").note(
-                    "Prices are per whole material unit (TRY). Estimates and actual cost records cannot be changed later.");
+                    "Prices are per whole material unit (TRY). Latest recorded purchase prices are pre-filled automatically.");
             materials.forEach((id, material) -> f.text("m-" + id,
-                    material.name() + " · ₺ / " + Display.unit(material.unit()), "0"));
+                    material.name() + " · ₺ / " + Display.unit(material.unit()),
+                    Display.decimalMinor(latestPrices.getOrDefault(id, 0L))));
             if (!actual)
                 f.text("operation", "Estimated operation total (TRY)", "0");
             edit(f, data -> {
