@@ -2,16 +2,27 @@ package com.regulon.desktop;
 
 import com.regulon.common.domain.RegulonException;
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.Currency;
 import java.util.Locale;
 
 final class Display {
     private Display() { }
     static String number(long value) { return NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-US")).format(value); }
     static String money(long minor) {
-        return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US")).format(BigDecimal.valueOf(minor, 2));
+        var format = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-US"));
+        format.setCurrency(Currency.getInstance("TRY"));
+        if (format instanceof DecimalFormat decimal) {
+            var symbols = decimal.getDecimalFormatSymbols();
+            symbols.setCurrencySymbol("₺");
+            decimal.setDecimalFormatSymbols(symbols);
+        }
+        return format.format(BigDecimal.valueOf(minor, 2));
     }
     static String quantity(long value) { return BigDecimal.valueOf(value, 3).stripTrailingZeros().toPlainString(); }
+    static String percentBp(int basisPoints) { return BigDecimal.valueOf(basisPoints, 2).stripTrailingZeros().toPlainString() + "%"; }
+    static String decimalMinor(long minor) { return BigDecimal.valueOf(minor, 2).stripTrailingZeros().toPlainString(); }
     static String status(Enum<?> status) {
         return switch (status.name()) {
             case "DRAFT" -> "Draft";
@@ -43,7 +54,7 @@ final class Display {
         return switch (role) { case ADMIN -> "Administrator"; case PRODUCTION_MANAGER -> "Production manager"; case INVENTORY_MANAGER -> "Inventory manager"; case PURCHASING_STAFF -> "Purchasing staff"; case QUALITY_INSPECTOR -> "Quality inspector"; case VIEWER -> "Viewer"; };
     }
     static String stockKind(String kind) {
-        return switch (kind) { case "RECEIPT" -> "Receipt"; case "CONSUMPTION" -> "Consumption"; case "RESERVATION" -> "Reservation"; case "RELEASE" -> "Release"; case "RESERVED_CONSUMPTION" -> "Reserved consumption"; default -> kind; };
+        return switch (kind) { case "RECEIPT" -> "Receipt"; case "CONSUMPTION" -> "Consumption"; case "RESERVE", "RESERVATION" -> "Reservation"; case "RELEASE" -> "Release"; case "RESERVATION_CONSUMPTION", "RESERVED_CONSUMPTION" -> "Reserved consumption"; default -> kind; };
     }
     static String time(String utc) {
         try { return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(java.time.ZoneId.of("Europe/Istanbul")).format(java.time.Instant.parse(utc)); }
@@ -52,9 +63,11 @@ final class Display {
     static String audit(String event) {
         return switch (event) {
             case "INITIAL_ADMIN_CREATED" -> "Initial administrator created"; case "LOGIN_SUCCEEDED" -> "Signed in";
-            case "LOGIN_FAILED" -> "Sign-in failed"; case "LOGOUT" -> "Signed out"; case "USER_CREATED" -> "User created";
+            case "LOGIN_FAILED" -> "Sign-in failed"; case "ACCOUNT_LOCKED" -> "Account locked";
+            case "LOGOUT" -> "Signed out"; case "USER_CREATED" -> "User created";
             case "ROLES_CHANGED" -> "Roles changed"; case "USER_ACTIVATED" -> "User activated";
-            case "USER_DEACTIVATED" -> "User deactivated"; case "BACKUP_REQUESTED" -> "Backup requested";
+            case "USER_DEACTIVATED" -> "User deactivated"; case "PASSWORD_RESET" -> "Password reset / unlocked";
+            case "PASSWORD_CHANGED" -> "Password changed"; case "BACKUP_REQUESTED" -> "Backup requested";
             default -> "Security event";
         };
     }

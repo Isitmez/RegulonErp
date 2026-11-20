@@ -54,6 +54,7 @@ public final class RegulonDesktop extends Application {
     private ProductImages images;
     private ModuleScreens modules;
     private ProductCatalog catalog;
+    private Label topbarTitle;
     private final List<Button> navigation = new ArrayList<>();
 
     public static void main(String[] args) { launch(args); }
@@ -129,18 +130,54 @@ public final class RegulonDesktop extends Application {
             password.clear(); repeat.clear();
             repeat.setVisible(example || first); repeat.setManaged(example || first);
             submit.setText(example ? "Create demo workspace" : first ? "Create administrator account" : "Sign in");
-            hint.setText(example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12?128 characters."
-                    : first ? "For the first administrator account only. Choose a password with 12?128 characters."
+            hint.setText(example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12–128 characters."
+                    : first ? "For the first administrator account only. Choose a password with 12–128 characters."
                     : "Enter your existing username and password.");
             message.setText("");
         });
         message = label("", "error"); message.setWrapText(true);
         var location = label("Workspace - " + config.file().getFileName(), "path-label"); location.setTooltip(new Tooltip(config.file().toString()));
+        var restoreBtn = button("Restore backup…", "secondary", () -> restoreFromLogin(location));
+        var workspaceBar = new HBox(10, location, new Region(), restoreBtn);
+        HBox.setHgrow(workspaceBar.getChildren().get(1), Priority.ALWAYS);
+        workspaceBar.setAlignment(Pos.CENTER_LEFT);
         var tabs = new HBox(4, signIn, setup, sample); tabs.getStyleClass().add("login-modes");
         var form = new VBox(16, label("SIGN IN TO YOUR WORKSPACE", "eyebrow"), title, subtitle, tabs,
-                field("Username", user), field("Password", password), repeat, hint, submit, message, location);
+                field("Username", user), field("Password", password), repeat, hint, submit, message, workspaceBar);
         form.setMaxWidth(540); form.setMaxHeight(Region.USE_PREF_SIZE); form.setPadding(new Insets(32, 40, 32, 40));
         root.getChildren().setAll(LoginPresentation.create(form));
+    }
+
+    private void restoreFromLogin(Label locationLabel) {
+        var openChooser = new javafx.stage.FileChooser();
+        openChooser.setTitle("Select REGULON backup (.db) to restore");
+        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("REGULON Backup (*.db)", "*.db"));
+        var sourceFile = openChooser.showOpenDialog(stage);
+        if (sourceFile == null) return;
+        var saveChooser = new javafx.stage.FileChooser();
+        saveChooser.setTitle("Choose new workspace file for restored backup");
+        if (config.file().getParent() != null && java.nio.file.Files.isDirectory(config.file().getParent())) {
+            saveChooser.setInitialDirectory(config.file().getParent().toFile());
+        }
+        saveChooser.setInitialFileName("restored-" + java.time.LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
+        saveChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("SQLite Workspace (*.db)", "*.db"));
+        var targetFile = saveChooser.showSaveDialog(stage);
+        if (targetFile == null) return;
+        Path backupPath = sourceFile.toPath();
+        Path destinationPath = targetFile.toPath();
+        run(() -> {
+            Path restored = com.regulon.common.infrastructure.database.SqliteSnapshots.restore(
+                    backupPath, new DatabaseConfig(destinationPath, 5000));
+            ProductImages.copyAssets(backupPath, restored);
+            return restored;
+        }, restored -> {
+            config = new DatabaseConfig(restored, 5000);
+            images = new ProductImages(config.file());
+            demo = false;
+            locationLabel.setText("Workspace - " + config.file().getFileName());
+            locationLabel.setTooltip(new Tooltip(config.file().toString()));
+            showNotice("Backup and product photos restored to " + restored.getFileName() + ". Sign in with an account from that backup.");
+        });
     }
 
     private record LoginResult(Backend backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }
@@ -152,30 +189,48 @@ public final class RegulonDesktop extends Application {
         VBox.setMargin(logo, new Insets(2, 0, 10, 0));
         nav.getChildren().addAll(logo, label("OVERVIEW", "nav-caption"));
         var items = new VBox(1); navigation.clear();
-        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration")) {
-            if (name.equals("Administration") && !permissions.contains(Permission.MANAGE_USERS)) continue;
+        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Invoicing & Ledger", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration", "Settings")) {
+            if ((name.equals("Administration") || name.equals("Settings")) && !permissions.contains(Permission.MANAGE_USERS)) continue;
             if (name.equals("Production Planning")) items.getChildren().add(label("PRODUCTION OPERATIONS", "nav-group"));
             if (name.equals("Reports")) items.getChildren().add(label("WORKSPACE", "nav-group"));
             var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(10);
-            item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; default -> "nav-" + ModuleScreens.key(name); });
+            item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Invoicing & Ledger" -> "nav-accounting"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; default -> "nav-" + ModuleScreens.key(name); });
             items.getChildren().add(item); navigation.add(item);
         }
         var navScroll = new ScrollPane(items); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
         nav.getChildren().addAll(navScroll, new Separator(), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption"),
+                button("Change password", "nav-button", () -> modules.changeOwnPassword()),
                 button("Sign out", "nav-button", this::logout));
         shell.setLeft(nav);
-        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module?"); jump.setPrefWidth(240);
+        var jump = new ComboBox<String>(); jump.setPromptText("Jump to module…"); jump.setPrefWidth(240);
         jump.getItems().setAll(navigation.stream().map(Button::getText).toList());
         jump.setOnAction(event -> { if (jump.getValue() != null) navigate(jump.getValue()); });
         var topSpace = new Region(); HBox.setHgrow(topSpace, Priority.ALWAYS);
         var account = new HBox(9, label(username.substring(0, 1).toUpperCase(java.util.Locale.ROOT), "avatar"), label(username, "topbar-user")); account.setAlignment(Pos.CENTER_LEFT);
-        var topbar = new HBox(18, label("Your digital production workspace", "topbar-title"), topSpace, jump, account);
+        topbarTitle = label("Your digital production workspace", "topbar-title");
+        var topbar = new HBox(18, topbarTitle, topSpace, jump, account);
         topbar.setAlignment(Pos.CENTER_LEFT); topbar.getStyleClass().add("topbar"); var workArea = new BorderPane(); workArea.setTop(topbar); var frame = new BorderPane(); frame.setLeft(nav); frame.setCenter(workArea); shell = workArea;
         message = label("", "error"); message.setWrapText(true); message.setPadding(new Insets(8, 28, 12, 28));
         message.managedProperty().bind(message.textProperty().isNotEmpty()); message.visibleProperty().bind(message.managedProperty());
         shell.setBottom(message);
         root.getChildren().setAll(frame);
+        refreshCompanyTitle();
         navigate("Home");
+    }
+
+    void refreshCompanyTitle() {
+        if (backend == null || session == null || topbarTitle == null) return;
+        worker.submit(() -> {
+            try {
+                var settings = backend.settings().get(session);
+                Platform.runLater(() -> {
+                    if (!closing && topbarTitle != null) {
+                        String contact = settings.companyContact().isBlank() ? "" : " · " + settings.companyContact();
+                        topbarTitle.setText(settings.companyName() + contact);
+                    }
+                });
+            } catch (Exception ignored) { }
+        });
     }
 
     void navigate(String name) {
@@ -195,6 +250,7 @@ public final class RegulonDesktop extends Application {
             case "Returns & Rework" -> new CollectionReturnScreens(this).returns();
             case "Subcontracting" -> new TransferSubcontractScreens(this).subcontract();
             case "Delivery Tracking" -> new FulfillmentScreens(this).showShipments();
+            case "Invoicing & Ledger" -> new AccountingScreens(this).show();
             default -> modules.show(name);
         }
     }
@@ -220,7 +276,7 @@ public final class RegulonDesktop extends Application {
                     workspaceCount("Production order", data.productions(), "Production Planning"), workspaceCount("Warehouse", data.warehouses(), "Inventory & Warehouses"));
             counts.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
             var recent = orderTable(); recent.setId("dashboard-orders"); recent.setPrefHeight(300); recent.setMinHeight(180);
-            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers?"); HBox.setHgrow(search, Priority.ALWAYS);
+            var search = new TextField(); search.setId("dashboard-search"); search.setPromptText("Search orders or customers…"); HBox.setHgrow(search, Priority.ALWAYS);
             var activeOnly = new ToggleButton("Open orders only"); activeOnly.setId("dashboard-active");
             var inspector = new VBox(12); inspector.getStyleClass().add("order-inspector");
             var open = button("Open order details  ->", "secondary", () -> orderDetail(recent.getSelectionModel().getSelectedItem().order().id()));
@@ -272,8 +328,14 @@ public final class RegulonDesktop extends Application {
         return row;
     }
     private void orders() {
-        var content = page("Orders", "Search by order number and status; select a row to view its details.");
-        var term = new TextField(); term.setPromptText("Search order number?"); HBox.setHgrow(term, Priority.ALWAYS);
+        var content = page("Orders", "Search by order number, customer and status; select a row to view its details.");
+        var term = new TextField(); term.setPromptText("Search order number…"); HBox.setHgrow(term, Priority.ALWAYS);
+        var customer = new ComboBox<com.regulon.customers.domain.Customer>(); customer.getItems().add(null);
+        customer.setConverter(new StringConverter<>() {
+            @Override public String toString(com.regulon.customers.domain.Customer value) { return value == null ? "All customers" : "#" + value.id() + " · " + value.name(); }
+            @Override public com.regulon.customers.domain.Customer fromString(String value) { throw new UnsupportedOperationException(); }
+        });
+        customer.setPromptText("All customers");
         var status = new ComboBox<OrderStatus>(); status.getItems().add(null); status.getItems().addAll(OrderStatus.values());
         status.setConverter(new StringConverter<>() {
             @Override public String toString(OrderStatus value) { return value == null ? "All statuses" : Display.status(value); }
@@ -286,7 +348,8 @@ public final class RegulonDesktop extends Application {
         var previous = new Button("Previous"); var next = new Button("Next");
         Runnable load = () -> {
             String search = term.getText(); OrderStatus selected = status.getValue();
-            run(() -> queries.orders(session, search, selected, offset[0]), rows -> {
+            Long customerId = customer.getValue() == null ? null : customer.getValue().id();
+            run(() -> queries.orders(session, search, customerId, selected, offset[0]), rows -> {
                 table.setItems(FXCollections.observableArrayList(rows));
                 previous.setDisable(offset[0] == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
                 count.setText(rows.isEmpty() ? "No records found" : (offset[0] + 1) + "–" + (offset[0] + rows.size()) + " records");
@@ -300,8 +363,11 @@ public final class RegulonDesktop extends Application {
         open.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
         table.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && !table.getSelectionModel().isEmpty()) open.fire(); });
         var create = button("+ New order", "primary", modules::createOrder); create.setVisible(can(Permission.MANAGE_ORDERS)); create.setManaged(can(Permission.MANAGE_ORDERS));
-        content.getChildren().addAll(new HBox(12, term, status, search, create), panel("Order register", table), new HBox(12, previous, next, count, open));
-        load.run();
+        content.getChildren().addAll(new HBox(12, term, customer, status, search, create), panel("Order register", table), new HBox(12, previous, next, count, open));
+        run(() -> DesktopQueries.all((l, o) -> backend.customers().list(session, l, o)), customers -> {
+            customer.getItems().addAll(customers);
+            load.run();
+        });
     }
 
     void orderDetail(long id) {
@@ -309,18 +375,30 @@ public final class RegulonDesktop extends Application {
         navigation.forEach(b -> { b.getStyleClass().remove("nav-active"); if (b.getText().equals(section)) b.getStyleClass().add("nav-active"); });
         viewVersion++;
         var content = page("Order Details", "Review order lines, costs and shipments in one place.");
-        content.getChildren().add(button("? Back to orders", "secondary", () -> navigate("Orders")));
+        content.getChildren().add(button("← Back to orders", "secondary", () -> navigate("Orders")));
         run(() -> queries.detail(session, id), detail -> {
             var identity = new HBox(16); identity.setAlignment(Pos.CENTER_LEFT); identity.getStyleClass().add("identity-bar");
             if (!detail.lines().isEmpty()) { var first = detail.lines().getFirst(); identity.getChildren().add(images.thumbnail(first.productId(), first.productCode(), 64)); }
             identity.getChildren().addAll(new VBox(5, label(detail.row().order().orderNumber() + " · " + detail.row().customer(), "section-title"), label(Display.number(detail.ordered()) + " units - " + detail.lines().size() + " order lines", "muted")), label(Display.status(detail.row().order().status()), "status-chip"));
             var costs = detail.costs();
-            var costPane = panel("Cost summary",
-                    label("Estimated: " + (costs.estimatedProductionCount() == 0 ? "Not recorded" : Display.money(costs.estimatedTotalMinor())), "section-title"),
-                    label("Recorded actual costs: " + (costs.materialCostedProductionCount() == 0 && costs.operationEntryCount() == 0
+            var prof = detail.profitability();
+            var costPane = panel("Sales pricing, costing & profitability summary",
+                    label("Net sales (excl. VAT): " + (prof.pricedLineCount() == 0 ? "Not priced" : Display.money(prof.netSalesMinor())
+                            + " · VAT: " + Display.money(prof.vatMinor()) + " · Grand total (incl. VAT): " + Display.money(prof.totalSalesMinor())), "section-title"),
+                    label("Sales invoice: " + (prof.invoiceIssued() ? prof.invoiceNumber() : "Not issued"), "muted"),
+                    label("Estimated production cost: " + (costs.estimatedProductionCount() == 0 ? "Not recorded" : Display.money(costs.estimatedTotalMinor())), "section-title"),
+                    label("Recorded actual production cost: " + (costs.materialCostedProductionCount() == 0 && costs.operationEntryCount() == 0
                             ? "Not recorded" : Display.money(costs.actualTotalMinor())), "section-title"),
-                    note("Cost estimates: " + costs.estimatedProductionCount() + " / " + costs.productionCount() + " production orders - Material cost records: "
-                            + costs.materialCostedProductionCount() + " / " + costs.productionCount() + " production orders. Incomplete records do not represent the total cost."));
+                    label("Estimated gross profit (Net sales − Est. cost): "
+                            + (!prof.fullyPriced() || costs.estimatedProductionCount() == 0 ? "Requires full line pricing & cost estimate"
+                                    : Display.money(prof.estimatedProfitMinor())), "section-title"),
+                    label("Actual gross profit (Net sales − Actual cost): "
+                            + (!prof.fullyPriced() || !prof.actualCostRecorded() ? "Requires full line pricing & actual cost records"
+                                    : Display.money(prof.actualProfitMinor()) + " (" + Display.percentBp(prof.actualMarginBp()) + " margin)"), "section-title"),
+                    note("Priced order lines: " + prof.pricedLineCount() + " / " + prof.totalLineCount()
+                            + " · Cost estimates: " + costs.estimatedProductionCount() + " / " + costs.productionCount()
+                            + " production orders · Material cost records: " + costs.materialCostedProductionCount() + " / " + costs.productionCount()
+                            + " production orders. Profitability uses net sales excluding VAT."));
             var shipments = table(detail.shipments(), col("Shipments", s -> s.shipmentNumber()),
                     col("Status", s -> Display.status(s.status())), col("Quantity", s -> Display.number(s.items().stream().mapToLong(i -> i.quantity()).sum())),
                     col("Posted (UTC+3)", s -> s.postedAt() == null ? "—" : Display.time(s.postedAt())));
@@ -340,18 +418,46 @@ public final class RegulonDesktop extends Application {
         });
     }
 
+    private record ProductionDetail(com.regulon.production.domain.ProductionWip wip,
+            List<com.regulon.production.domain.ProductionHistory> history) {
+    }
+
     private void productions(int offset) {
-        var content = page("Production Planning", "Planned quantities and recorded cutting, sewing and quality results.");
+        var content = page("Production Planning", "Planned quantities, finite-capacity scheduling, bottleneck analysis and recorded cutting, sewing and quality results.");
         run(() -> queries.productions(session, offset), rows -> {
-            var table = table(rows, col("Production order", r -> r.order().productionNumber()),
+            var table = table(rows, col("Production order", r -> "#" + r.order().id() + " · " + r.order().productionNumber()),
                     col("Stage", r -> Display.status(r.order().status())), col("Planned", r -> Display.number(r.order().quantity())),
                     col("Cut", r -> Display.number(r.overview().cutCompleted())), col("Sewn", r -> Display.number(r.overview().sewingCompleted())),
                     col("Quality approved", r -> Display.number(r.overview().qualityAccepted())),
+                    col("Planned start", r -> r.order().plannedStart().toString()),
                     col("Planned end", r -> r.order().plannedEnd().toString()));
+            var detailBox = new VBox(14);
+            table.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> {
+                detailBox.getChildren().clear();
+                if (selected == null) return;
+                run(() -> new ProductionDetail(
+                        backend.production().wip(session, selected.order().id()),
+                        backend.production().history(session, selected.order().id())), detail -> {
+                    var wip = detail.wip();
+                    var wipSummary = panel("Work-in-progress (WIP) - #" + selected.order().id() + " · " + selected.order().productionNumber(),
+                            label("Cutting pending: " + Display.number(wip.cuttingPending())
+                                    + " · Awaiting sewing: " + Display.number(wip.awaitingSewing())
+                                    + " · Sewing pending: " + Display.number(wip.sewingPending())
+                                    + " · Sewing rejected: " + Display.number(wip.sewingRejected())
+                                    + " · Quality pending: " + Display.number(wip.qualityPending()), "muted"));
+                    var historyTable = table(detail.history(),
+                            col("Entry", h -> "#" + h.id()),
+                            col("Previous stage", h -> h.fromStatus() == null ? "—" : Display.status(h.fromStatus())),
+                            col("New stage", h -> Display.status(h.toStatus())),
+                            col("Time (UTC+3)", h -> Display.time(h.occurredAt())));
+                    detailBox.getChildren().setAll(wipSummary, panel("Production stage history", historyTable));
+                });
+            });
             var previous = button("Previous", "secondary", () -> { viewVersion++; productions(offset - DesktopQueries.PAGE_SIZE); });
             var next = button("Next", "secondary", () -> { viewVersion++; productions(offset + DesktopQueries.PAGE_SIZE); });
             previous.setDisable(offset == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
             content.getChildren().addAll(modules.productionActions(table), panel("Production orders", table), new HBox(12, previous, next),
+                    detailBox, modules.capacityAndSchedulingPanel(),
                     note("Check completed inspections alongside the quality stage; the stage label alone does not confirm completion."));
         });
     }
@@ -379,7 +485,7 @@ public final class RegulonDesktop extends Application {
 
     private void loadBalances(Warehouse warehouse, int offset, VBox target) {
         run(() -> backend.reports().inventoryBalances(session, warehouse.id(), 50, offset), rows -> {
-            var table = table(rows, col("Material code", InventoryBalance::materialCode), col("Material", InventoryBalance::materialName),
+            var table = table(rows, col("Material code", r -> "#" + r.materialId() + " · " + r.materialCode()), col("Material", InventoryBalance::materialName),
                     col("Unit", r -> switch(r.unit()) { case METER -> "Meter"; case PIECE -> "Piece"; case KILOGRAM -> "Kilogram"; }),
                     col("On hand", r -> Display.quantity(r.physicalQuantity())), col("Reserved", r -> Display.quantity(r.reservedQuantity())),
                     col("Available", r -> Display.quantity(r.availableQuantity())));
@@ -387,7 +493,9 @@ public final class RegulonDesktop extends Application {
             var next = button("Next", "secondary", () -> loadBalances(warehouse, offset + 50, target));
             previous.setDisable(offset == 0); next.setDisable(rows.size() < 50);
             var receipt = button("+ Receive material", "primary", () -> modules.receiveStock(warehouse)); receipt.setVisible(can(Permission.MANAGE_INVENTORY)); receipt.setManaged(can(Permission.MANAGE_INVENTORY));
-            target.getChildren().setAll(new HBox(12, receipt, button("Lots and rolls", "secondary", () -> modules.showLots(warehouse))), panel(warehouse.name(), table), new HBox(12, previous, next));
+            var lowStockBox = new VBox(12);
+            var lowStockBtn = button("Low-stock check", "secondary", () -> modules.checkLowStock(warehouse, lowStockBox));
+            target.getChildren().setAll(new HBox(12, receipt, button("Lots and rolls", "secondary", () -> modules.showLots(warehouse)), lowStockBtn), panel(warehouse.name(), table), new HBox(12, previous, next), lowStockBox);
         });
     }
 
@@ -456,7 +564,12 @@ public final class RegulonDesktop extends Application {
     private TableView<DesktopQueries.LineRow> lineTable(DesktopQueries.OrderDetail detail) {
         var table = table(detail.lines(), col("Variant", DesktopQueries.LineRow::variant),
                 col("Ordered", r -> Display.number(r.line().orderedQuantity())), col("Shipped", r -> Display.number(r.line().shippedQuantity())),
-                col("Remaining", r -> Display.number(r.line().remainingQuantity())));
+                col("Remaining", r -> Display.number(r.line().remainingQuantity())),
+                col("Unit price", r -> r.pricing() == null ? "—" : Display.money(r.pricing().unitPriceMinor())),
+                col("Disc.", r -> r.pricing() == null ? "—" : Display.percentBp(r.pricing().discountBp())),
+                col("VAT", r -> r.pricing() == null ? "—" : Display.percentBp(r.pricing().vatBp())),
+                col("Net (TRY)", r -> r.pricing() == null ? "—" : Display.money(r.pricing().netMinor())),
+                col("Total (TRY)", r -> r.pricing() == null ? "—" : Display.money(r.pricing().totalMinor())));
         addProductColumn(table, DesktopQueries.LineRow::productId, DesktopQueries.LineRow::productCode, DesktopQueries.LineRow::product, r -> r.line().sku());
         return table;
     }

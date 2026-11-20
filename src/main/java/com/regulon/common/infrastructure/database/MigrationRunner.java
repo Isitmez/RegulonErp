@@ -54,7 +54,11 @@ public final class MigrationRunner {
                 load(5, "quality_costing_shipment", "/db/migration/V005__quality_costing_shipment.sql"),
                 load(6, "extended_operations", "/db/migration/V006__extended_operations.sql"),
                 load(7, "returns_subcontract", "/db/migration/V007__returns_subcontract.sql"),
-                load(8, "workflow_completion", "/db/migration/V008__workflow_completion.sql"));
+                load(8, "workflow_completion", "/db/migration/V008__workflow_completion.sql"),
+                load(9, "mrp_purchase_links", "/db/migration/V009__mrp_purchase_links.sql"),
+                load(10, "system_settings", "/db/migration/V010__system_settings.sql"),
+                load(11, "sales_pricing_invoicing_ledger", "/db/migration/V011__sales_pricing_invoicing_ledger.sql"),
+                load(12, "capacity_and_scheduling", "/db/migration/V012__capacity_and_scheduling.sql"));
     }
 
     /** Read-only compatibility check for backup/restore; never creates history or migrates a source. */

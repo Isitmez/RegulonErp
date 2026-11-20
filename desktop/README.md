@@ -75,6 +75,6 @@ Miktarlar binde birlik tam sayılardan, para kuruştan kayıpsız çevrilir. For
 
 Rapordaki LAN/sunucu/PostgreSQL önerisi mevcut yerel Java/SQLite mimarisinden farklıdır. Bu çalışma çok bilgisayarlı ortak kullanım, web sunucusu veya tanıtım sitesi eklemez. İade/düzeltme, alıcıya teslim takibi ve fason entegrasyonu güncel iş akışları belgesinde açıklanır. Otomatik çizelgeleme, muhasebe, genel sistem ayarları ve satış siparişine doğrudan bağlı satın alma ilişkisi kapsam dışıdır. Yedekten geri dönüş uygulama kapalıyken yeni dosyaya yapılan mevcut bakım işlemi olarak kalır. Henüz Windows kurulum paketi veya bağımsız yürütülebilir JAR üretilmez.
 
-## Derleme
+## Derleme ve Dağıtım Paketi
 
-Kök README içindeki derleme adımlarını kullanın. Bu paylaşımda otomatik test kaynakları bulunmaz.
+Kök README içindeki derleme ve test adımlarını kullanın. Son kullanıcı için gömülü Java çalışma zamanına sahip bağımsız `dist\RegulonERP\RegulonERP.exe` paketini oluşturmak için proje kökünde `.\build-release.ps1` betiğini çalıştırın.

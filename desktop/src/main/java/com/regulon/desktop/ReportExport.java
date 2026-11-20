@@ -54,8 +54,15 @@ final class ReportExport {
     private static String column(int index){var result=new StringBuilder();for(int n=index+1;n>0;n=(n-1)/26)result.insert(0,(char)('A'+(n-1)%26));return result.toString();}
     private static String escape(String value){String s=Objects.toString(value,"");return s.codePoints().filter(c->c==9||c==10||c==13||(c>=32&&c<=0xD7FF)||(c>=0xE000&&c<=0xFFFD)||(c>=0x10000&&c<=0x10FFFF)).collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");}
     private static void entry(ZipOutputStream zip,String name,String value)throws IOException{zip.putNextEntry(new ZipEntry(name));zip.write(value.getBytes(StandardCharsets.UTF_8));zip.closeEntry();}
-    static void pdf(Path path,List<List<String>> rows)throws IOException {atomic(path,p->writePdf(p,rows));}
-    private static void writePdf(Path path,List<List<String>> rows)throws IOException {
+    static void pdf(Path path,List<List<String>> rows)throws IOException {
+        pdf(path,"REGULON / OPERATIONAL REPORT","",rows);
+    }
+    static void pdf(Path path,String headerTitle,String headerSubtitle,List<List<String>> rows)throws IOException {
+        atomic(path,p->writePdf(p,headerTitle,headerSubtitle,rows));
+    }
+    private static void writePdf(Path path,String headerTitle,String headerSubtitle,List<List<String>> rows)throws IOException {
+        String resolvedTitle=(headerTitle==null||headerTitle.isBlank())?"REGULON / OPERATIONAL REPORT":headerTitle.strip();
+        String resolvedSubtitle=headerSubtitle==null?"":headerSubtitle.strip();
         var pages=new ArrayList<byte[]>();var font=new Font("SansSerif",Font.PLAIN,18);
         var image=new BufferedImage(1684,1190,BufferedImage.TYPE_INT_RGB);var g=image.createGraphics();
         try {
@@ -65,8 +72,9 @@ final class ReportExport {
             int count=Math.max(1,(lines.size()+37)/38);
             for(int page=0;page<count;page++){
                 g.setColor(Color.WHITE);g.fillRect(0,0,1684,1190);g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                g.setColor(new Color(16,29,48));g.setFont(new Font("SansSerif",Font.BOLD,26));g.drawString("REGULON / OPERATIONAL REPORT",64,65);
-                g.setColor(new Color(8,127,140));g.fillRect(64,86,1556,3);g.setFont(font);g.setColor(new Color(22,38,60));
+                g.setColor(new Color(16,29,48));g.setFont(new Font("SansSerif",Font.BOLD,24));g.drawString(resolvedTitle,64,56);
+                if(!resolvedSubtitle.isEmpty()){g.setColor(new Color(80,96,115));g.setFont(new Font("SansSerif",Font.PLAIN,15));g.drawString(resolvedSubtitle,64,78);}
+                g.setColor(new Color(8,127,140));g.fillRect(64,88,1556,3);g.setFont(font);g.setColor(new Color(22,38,60));
                 for(int i=page*38;i<Math.min(lines.size(),(page+1)*38);i++)g.drawString(lines.get(i),64,130+(i-page*38)*26);
                 g.setColor(Color.GRAY);g.setFont(new Font("SansSerif",Font.PLAIN,16));g.drawString("Page "+(page+1)+" / "+count,64,1150);
                 var jpeg=new ByteArrayOutputStream();if(!ImageIO.write(image,"jpeg",jpeg))throw new IOException("JPEG encoder unavailable");pages.add(jpeg.toByteArray());

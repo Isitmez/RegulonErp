@@ -15,7 +15,9 @@ import java.sql.SQLException;
 import java.util.HashSet;
 import static com.regulon.activity.persistence.ActivityRepository.record;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
@@ -71,7 +73,10 @@ public final class PurchaseService {
         return transactions.inTransaction(c->{
             long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);PurchaseOrder order=order(c,orderId);draft(order);
             if(order.lines().isEmpty())rule("An empty purchase order cannot be placed");
-            purchases.status(c,orderId,PurchaseStatus.ORDERED);record(c,actor,"Purchasing","ORDERED",order.orderNumber(),"Purchase #"+orderId);return order(c,orderId);
+            purchases.status(c,orderId,PurchaseStatus.ORDERED);record(c,actor,"Purchasing","ORDERED",order.orderNumber(),"Purchase #"+orderId);
+            var mrpLink=purchases.findMrpLink(c,orderId);
+            if(mrpLink.isPresent()) purchases.recordOrderAudit(c,mrpLink.get().customerOrderId(),"MRP_PO_ORDERED",order.orderNumber()+" (#"+orderId+")",actor);
+            return order(c,orderId);
         });
     }
 
@@ -81,7 +86,10 @@ public final class PurchaseService {
             long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);PurchaseOrder order=order(c,orderId);
             if(order.status()!=PurchaseStatus.DRAFT&&order.status()!=PurchaseStatus.ORDERED)rule("Only an unreceived purchase order can be cancelled");
             if(order.lines().stream().anyMatch(l->l.receivedQuantity()!=0))rule("Received purchase order cannot be cancelled");
-            purchases.status(c,orderId,PurchaseStatus.CANCELLED);record(c,actor,"Purchasing","CANCELLED",order.orderNumber(),"Purchase #"+orderId);return order(c,orderId);
+            purchases.status(c,orderId,PurchaseStatus.CANCELLED);record(c,actor,"Purchasing","CANCELLED",order.orderNumber(),"Purchase #"+orderId);
+            var mrpLink=purchases.findMrpLink(c,orderId);
+            if(mrpLink.isPresent()) purchases.recordOrderAudit(c,mrpLink.get().customerOrderId(),"MRP_PO_CANCELLED",order.orderNumber()+" (#"+orderId+")",actor);
+            return order(c,orderId);
         });
     }
 
@@ -109,6 +117,8 @@ public final class PurchaseService {
             }
             boolean complete=purchases.lines(c,orderId).stream().allMatch(l->l.receivedQuantity()==l.quantity());
             purchases.status(c,orderId,complete?PurchaseStatus.RECEIVED:PurchaseStatus.PARTIALLY_RECEIVED);
+            var mrpLink=purchases.findMrpLink(c,orderId);
+            if(mrpLink.isPresent()) purchases.recordOrderAudit(c,mrpLink.get().customerOrderId(),complete?"MRP_PO_RECEIVED":"MRP_PO_PARTIALLY_RECEIVED",order.orderNumber()+" (#"+orderId+") receipt #"+receipt,actor);
             return purchases.findReceipt(c,receipt).orElseThrow(()->missing("Goods receipt"));
         });
     }
@@ -124,6 +134,18 @@ public final class PurchaseService {
 
     public GoodsReceipt getReceipt(Session session,long receiptId){
         id(receiptId);return transactions.inTransaction(c->{authorization.require(c,session,Permission.READ_OPERATIONS);return purchases.findReceipt(c,receiptId).orElseThrow(()->missing("Goods receipt"));});
+    }
+
+    public Optional<MrpPurchaseLink> getMrpLink(Session session,long orderId){
+        id(orderId);return transactions.inTransaction(c->{authorization.require(c,session,Permission.READ_OPERATIONS);order(c,orderId);return purchases.findMrpLink(c,orderId);});
+    }
+
+    public Map<Long,MrpPurchaseLink> listMrpLinks(Session session){
+        return transactions.inTransaction(c->{authorization.require(c,session,Permission.READ_OPERATIONS);return purchases.listMrpLinks(c);});
+    }
+
+    public List<PurchaseOrder> listByCustomerOrder(Session session,long customerOrderId){
+        id(customerOrderId);return transactions.inTransaction(c->{authorization.require(c,session,Permission.READ_OPERATIONS);return purchases.listByCustomerOrder(c,customerOrderId);});
     }
 
     private PurchaseOrder order(Connection c,long id)throws SQLException{return purchases.find(c,id).orElseThrow(()->missing("Purchase order"));}

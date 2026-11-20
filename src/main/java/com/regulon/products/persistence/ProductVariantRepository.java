@@ -23,6 +23,19 @@ public final class ProductVariantRepository {
         }
     }
 
+    public ProductVariant update(Connection connection, ProductVariant value) throws SQLException {
+        try (var statement = connection.prepareStatement("UPDATE product_variants SET sku=?,size=?,color=? WHERE id=?")) {
+            statement.setString(1, value.sku());
+            statement.setString(2, value.size());
+            statement.setString(3, value.color());
+            statement.setLong(4, value.id());
+            if (statement.executeUpdate() != 1) throw missing("Product variant");
+            return find(connection, value.id()).orElseThrow(() -> missing("Product variant"));
+        } catch (SQLException exception) {
+            throw translate(exception);
+        }
+    }
+
     public Optional<ProductVariant> find(Connection connection, long id) throws SQLException {
         try (var statement = connection.prepareStatement("SELECT id,product_id,sku,size,color FROM product_variants WHERE id=?")) {
             statement.setLong(1, id);

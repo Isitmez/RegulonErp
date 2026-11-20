@@ -46,6 +46,12 @@ import com.regulon.costing.persistence.CostRepository;
 import com.regulon.reporting.application.ReportingService;
 import com.regulon.reporting.persistence.ReportingRepository;
 import com.regulon.maintenance.application.BackupService;
+import com.regulon.settings.application.SettingsService;
+import com.regulon.settings.persistence.SettingsRepository;
+import com.regulon.accounting.application.AccountingService;
+import com.regulon.accounting.persistence.AccountingRepository;
+import com.regulon.scheduling.application.SchedulingService;
+import com.regulon.scheduling.persistence.SchedulingRepository;
 
 /** Composition root shared by the demo and desktop. Owns no long-lived JDBC resources. */
 public final class Backend {
@@ -75,6 +81,9 @@ public final class Backend {
     private final CostingService costing;
     private final ReportingService reports;
     private final BackupService backups;
+    private final SettingsService settings;
+    private final AccountingService accounting;
+    private final SchedulingService scheduling;
 
     private Backend(TransactionManager transactions,SqliteConnectionFactory connections) {
         this.transactions = transactions;
@@ -106,9 +115,10 @@ public final class Backend {
                 customerRepository, variantRepository);
         boms = new BomService(transactions, authorization, bomRepository,
                 variantRepository, materialRepository);
+        var purchaseRepository = new PurchaseRepository();
         requirements = new MaterialRequirementsService(transactions, authorization,
-                orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository);
-        purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting);
+                orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository, purchaseRepository);
+        purchasing = new PurchaseService(transactions, authorization, purchaseRepository, stockPosting);
         var productionRepository = new ProductionRepository();
         production = new ProductionService(transactions, authorization, productionRepository, orderRepository, bomRepository);
         cutting = new CuttingService(transactions, authorization, new CuttingRepository(),
@@ -119,6 +129,9 @@ public final class Backend {
         costing = new CostingService(transactions, authorization, new CostRepository());
         reports = new ReportingService(transactions,authorization,new ReportingRepository());
         backups = new BackupService(transactions,authorization,connections,securityRepository,clock);
+        settings = new SettingsService(transactions,authorization,new SettingsRepository());
+        accounting = new AccountingService(transactions,authorization,new AccountingRepository(),costing);
+        scheduling = new SchedulingService(transactions,authorization,new SchedulingRepository());
     }
 
     public static Backend initialize(DatabaseConfig config) {
@@ -157,4 +170,7 @@ public final class Backend {
     public CostingService costing() { return costing; }
     public ReportingService reports() { return reports; }
     public BackupService backups() { return backups; }
+    public SettingsService settings() { return settings; }
+    public AccountingService accounting() { return accounting; }
+    public SchedulingService scheduling() { return scheduling; }
 }

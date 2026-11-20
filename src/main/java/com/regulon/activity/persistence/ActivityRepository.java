@@ -32,7 +32,7 @@ public final class ActivityRepository {
   }
  }
  public List<ActivityEvent> list(Connection c,String term,String module,int limit,int offset)throws SQLException {
-  String sql="SELECT e.occurred_at,coalesce(u.username,'Unknown / not recorded'),e.module,e.action,e.record,e.detail FROM ("+EVENTS+") e LEFT JOIN users u ON u.id=e.actor_user_id WHERE (? IS NULL OR instr(lower(e.record||' '||e.action||' '||e.detail||' '||coalesce(u.username,'')),lower(?))>0) AND (? IS NULL OR e.module=?) ORDER BY e.occurred_at DESC,e.tie DESC LIMIT ? OFFSET ?";
+  String sql="SELECT e.occurred_at,CASE WHEN e.actor_user_id IS NULL THEN 'Unknown / not recorded' ELSE '#'||e.actor_user_id||' · '||coalesce(u.username,'Unknown') END,e.module,e.action,e.record,e.detail FROM ("+EVENTS+") e LEFT JOIN users u ON u.id=e.actor_user_id WHERE (? IS NULL OR instr(lower(e.record||' '||e.action||' '||e.detail||' '||coalesce(u.username,'')||' #'||coalesce(e.actor_user_id,'')),lower(?))>0) AND (? IS NULL OR e.module=?) ORDER BY e.occurred_at DESC,e.tie DESC LIMIT ? OFFSET ?";
   try(var q=c.prepareStatement(sql)){q.setString(1,term);q.setString(2,term);q.setString(3,module);q.setString(4,module);q.setInt(5,limit);q.setInt(6,offset);var rows=new ArrayList<ActivityEvent>();try(var r=q.executeQuery()){while(r.next())rows.add(new ActivityEvent(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6)));}return List.copyOf(rows);}
  }
  public List<String> modules(Connection c)throws SQLException {try(var q=c.prepareStatement("SELECT DISTINCT module FROM ("+EVENTS+") ORDER BY module");var r=q.executeQuery()){var rows=new ArrayList<String>();while(r.next())rows.add(r.getString(1));return List.copyOf(rows);}}

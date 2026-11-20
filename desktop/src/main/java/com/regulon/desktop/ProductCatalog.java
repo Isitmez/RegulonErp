@@ -61,18 +61,25 @@ final class ProductCatalog {
                 var productName = label(product.name(), "section-title"); productName.setWrapText(true);
                 var identity = new VBox(8, photo, productName, label(product.code(), "product-code")); identity.setAlignment(Pos.CENTER); identity.getStyleClass().add("product-identity");
                 var edit = button("Edit product / photo", "secondary", () -> editor(product)); permitted(edit);
-                var add = button("+ Add variant", "primary", () -> variant(product)); permitted(add);
-                edit.setMaxWidth(Double.MAX_VALUE); add.setMaxWidth(Double.MAX_VALUE);
+                var add = button("+ Add variant", "primary", () -> variant(product, null)); permitted(add);
+                var editVariant = button("Edit variant", "secondary", () -> {}); permitted(editVariant);
+                editVariant.setDisable(true);
+                edit.setMaxWidth(Double.MAX_VALUE); add.setMaxWidth(Double.MAX_VALUE); editVariant.setMaxWidth(Double.MAX_VALUE);
                 var variants = new VBox(8, label("Loading variants...", "form-hint"));
                 var variantCount = label("SIZE / COLOR VARIANTS", "product-section-caption");
-                details.getChildren().setAll(label("PRODUCT DETAILS", "eyebrow"), identity, edit, new Separator(), variantCount, variants, add);
+                details.getChildren().setAll(label("PRODUCT DETAILS", "eyebrow"), identity, edit, new Separator(), variantCount, variants, add, editVariant);
                 app.run(() -> all((l, o) -> app.backend().products().listVariants(app.session(), product.id(), l, o)), rows -> {
                     if (list.getSelectionModel().getSelectedItem() != product) return;
                     variants.getChildren().clear(); variantCount.setText("SIZE / COLOR VARIANTS - " + rows.size());
                     if (rows.isEmpty()) { var hint = label("No variants yet. Add size, color and SKU for orders.", "form-hint"); hint.setWrapText(true); variants.getChildren().add(hint); }
                     else {
-                        var variantTable = table(rows, col("Variant", r -> r.size() + " / " + r.color()), col("SKU", ProductVariant::sku));
+                        var variantTable = table(rows, col("Variant", r -> "#" + r.id() + " · " + r.size() + " / " + r.color()), col("SKU", ProductVariant::sku));
                         variantTable.setFixedCellSize(38); variantTable.setPrefHeight(38 + 38 * Math.min(4, rows.size()));
+                        editVariant.disableProperty().bind(variantTable.getSelectionModel().selectedItemProperty().isNull());
+                        editVariant.setOnAction(e -> {
+                            var selectedVar = variantTable.getSelectionModel().getSelectedItem();
+                            if (selectedVar != null) variant(product, selectedVar);
+                        });
                         variants.getChildren().add(variantTable);
                     }
                 });
@@ -131,10 +138,17 @@ final class ProductCatalog {
         });
     }
     private record Saved(Product product, boolean photoSaved) { }
-    private void variant(Product product) {
-        new EntryForm(app.window(), "Variant - " + product.name()).text("sku", "SKU", "").text("size", "Size", "").text("color", "Color", "").show().ifPresent(values -> {
-            String sku = values.text("sku"), size = values.text("size"), color = values.text("color");
-            app.run(() -> app.backend().products().createVariant(app.session(), product.id(), sku, size, color), ignored -> app.navigate("Products"));
-        });
+    private void variant(Product product, ProductVariant current) {
+        new EntryForm(app.window(), (current == null ? "New variant - " : "Edit variant #" + current.id() + " - ") + product.name())
+                .text("sku", "SKU", current == null ? "" : current.sku())
+                .text("size", "Size", current == null ? "" : current.size())
+                .text("color", "Color", current == null ? "" : current.color())
+                .show().ifPresent(values -> {
+                    String sku = values.text("sku"), size = values.text("size"), color = values.text("color");
+                    app.run(() -> current == null
+                            ? app.backend().products().createVariant(app.session(), product.id(), sku, size, color)
+                            : app.backend().products().updateVariant(app.session(), current.id(), sku, size, color),
+                            ignored -> app.navigate("Products"));
+                });
     }
 }

@@ -94,8 +94,9 @@ public final class ErpDemo {
         var selection=Map.of(mediumLine.id(),mediumBom.id(),largeLine.id(),largeBom.id());
         var requirement=backend.requirements().calculate(admin,order.id(),selection,warehouse.id()).getFirst();
 
-        var purchase=backend.purchasing().create(admin,"DEMO-PO-FABRIC",supplier.id());
-        var purchaseLine=backend.purchasing().addLine(admin,purchase.id(),fabric.id(),780_000);
+        var purchase=backend.requirements().createPurchaseOrder(admin,order.id(),selection,warehouse.id(),
+                "DEMO-PO-FABRIC",supplier.id(),Map.of(fabric.id(),780_000L));
+        var purchaseLine=purchase.lines().getFirst();
         backend.purchasing().placeOrder(admin,purchase.id());
         var firstReceipt=backend.purchasing().receive(admin,purchase.id(),"DEMO-RECEIPT-1",warehouse.id(),
                 List.of(new ReceiptLineInput(purchaseLine.id(),"DEMO-DYE-LOT","ROLL-01",300_000)));
@@ -151,6 +152,10 @@ public final class ErpDemo {
         long ordered=backend.orders().lines(admin,order.id()).stream().mapToLong(item->item.quantity()).sum();
         long waste=backend.cutting().get(admin,mediumCut.id()).consumptions().stream().mapToLong(item->item.wasteQty()).sum()
                 +backend.cutting().get(admin,largeCut.id()).consumptions().stream().mapToLong(item->item.wasteQty()).sum();
+
+        populateExtendedModules(backend,admin,customer.id(),product.id(),medium.id(),order.id(),mediumBom.id(),
+                supplier.id(),warehouse.id(),posted,start);
+
         return new DemoResult(customer.id(),order.id(),fabric.id(),warehouse.id(),purchase.id(),purchaseLine.id(),
                 List.of(firstReceipt.id(),secondReceipt.id()),List.of(firstLot,secondLot),
                 List.of(mediumLine.id(),largeLine.id()),List.of(mediumBom.id(),largeBom.id()),
@@ -160,6 +165,73 @@ public final class ErpDemo {
                 mediumQuality.acceptedQuantity()+largeQuality.acceptedQuantity(),
                 mediumQuality.rejectedQuantity()+largeQuality.rejectedQuantity(),shipped,ordered-shipped,
                 balance.physicalQuantity(),balance.reservedQuantity(),waste,costs.estimatedTotalMinor(),costs.actualTotalMinor());
+    }
+
+    private static void populateExtendedModules(Backend backend,Session admin,long customerId,long productId,long mediumVariantId,
+                                                long orderId,long bomVersionId,long supplierId,long mainWarehouseId,
+                                                com.regulon.shipment.domain.Shipment postedShipment,LocalDate start) {
+        var collection=backend.collections().createCollection(admin,"DEMO-SS26","Spring / Summer Essentials","SS26");
+        backend.collections().createModel(admin,"DEMO-MDL-TEE","Crew-Neck Basic Tee Model",collection.id(),productId,
+                "180 GSM combed cotton jersey, double-needle hem, ribbed collar.");
+
+        backend.fulfillment().scheduleOrder(admin,orderId,start.minusDays(1));
+        backend.fulfillment().configureDelivery(admin,postedShipment.id(),"Demo Retail Distribution Center",
+                "Organize Sanayi Bolgesi 4. Cadde No: 12, Istanbul",start.plusDays(2));
+        backend.fulfillment().markDelivered(admin,postedShipment.id());
+
+        long firstShipmentItemId=postedShipment.items().getFirst().id();
+        var returnRecord=backend.returns().create(admin,"DEMO-RET-01",firstShipmentItemId,10,"Minor stitching defect on collar");
+        backend.returns().startRework(admin,returnRecord.id(),"Sent to rework station for collar re-stitching");
+        backend.returns().resolve(admin,returnRecord.id(),false,"Collar re-stitching completed and pressed");
+        var release=backend.returns().release(admin,returnRecord.id(),mainWarehouseId,8,2,"8 units passed final QC; 2 units rejected");
+        var replacement=backend.returns().dispatchReplacement(admin,release.id(),"DEMO-REP-01",5,
+                "Demo Retail Distribution Center","Organize Sanayi Bolgesi 4. Cadde No: 12, Istanbul");
+        backend.returns().markReplacementDelivered(admin,replacement.id());
+
+        var atelierWarehouse=backend.warehouses().create(admin,"DEMO-ATELIER","Demo secondary workshop warehouse");
+        var labelMaterial=backend.materials().create(admin,"DEMO-LABEL","Woven care & size label",MaterialUnit.PIECE);
+        var labelLot=backend.inventory().receipt(admin,"DEMO-LABEL-RECEIPT",labelMaterial.id(),mainWarehouseId,"LOT-LBL-01","BOX-01",500_000);
+        var completedTransfer=backend.transfers().create(admin,"DEMO-TRF-01",labelLot.id(),atelierWarehouse.id(),200_000);
+        backend.transfers().dispatch(admin,completedTransfer.id());
+        backend.transfers().receive(admin,completedTransfer.id());
+        var transitTransfer=backend.transfers().create(admin,"DEMO-TRF-02",labelLot.id(),atelierWarehouse.id(),100_000);
+        backend.transfers().dispatch(admin,transitTransfer.id());
+
+        var subOrder=backend.orders().create(admin,"DEMO-SO-SUB",customerId);
+        var subOrderLine=backend.orders().addLine(admin,subOrder.id(),mediumVariantId,20);
+        backend.orders().confirm(admin,subOrder.id());
+        var subProduction=backend.production().create(admin,"DEMO-PROD-SUB",subOrderLine.id(),bomVersionId,20,start,start.plusDays(5));
+        backend.production().start(admin,subProduction.id());
+        var extraFabricLot=backend.inventory().receipt(admin,"DEMO-SUB-FABRIC-RECEIPT",
+                backend.production().materials(admin,subProduction.id()).getFirst().materialId(),
+                mainWarehouseId,"DEMO-DYE-LOT","ROLL-03",40_000);
+        var subCut=backend.cutting().create(admin,"DEMO-CUT-SUB",subProduction.id(),20);
+        var subAlloc=backend.cutting().allocate(admin,subCut.id(),extraFabricLot.id(),30_000);
+        backend.cutting().complete(admin,"DEMO-CUT-POST-SUB",subCut.id(),20,
+                List.of(new CuttingConsumptionInput(subAlloc.id(),30_000,0)));
+        var subSew=backend.sewing().receive(admin,"DEMO-SEW-SUB",subCut.id(),20);
+        var subJob=backend.subcontract().create(admin,"DEMO-SUB-01",subProduction.id(),supplierId,20,start.plusDays(4),25_000);
+        backend.subcontract().attachSewing(admin,subJob.id(),subSew.id());
+        backend.subcontract().send(admin,subJob.id());
+        backend.subcontract().receive(admin,"DEMO-SUB-REC-01",subJob.id(),20,0);
+        backend.subcontract().postCost(admin,subJob.id());
+
+        for(var line:backend.orders().lines(admin,orderId)) {
+            backend.accounting().setOrderLinePricing(admin,line.id(),450L,0,2_000);
+        }
+        var demoPurchase=backend.purchasing().list(admin,10,0).getFirst();
+        for(var pLine:demoPurchase.lines()) {
+            backend.accounting().setPurchaseLinePricing(admin,pLine.id(),100L,0,2_000);
+        }
+        backend.accounting().issueSalesInvoice(admin,"DEMO-INV-SALES-KEY","DEMO-INV-S-01",orderId,
+                "500 Cotton T-shirts sales invoice");
+        backend.accounting().issuePurchaseInvoice(admin,"DEMO-INV-PURCH-KEY","DEMO-INV-P-01",demoPurchase.id(),
+                "780m Cotton fabric purchase invoice");
+        backend.accounting().recordCustomerCollection(admin,"DEMO-COL-KEY-01",customerId,"DEMO-COL-01",150_000L,
+                "Initial bank wire collection for DEMO-SO-500");
+        backend.accounting().recordSupplierPayment(admin,"DEMO-PAY-KEY-01",supplierId,"DEMO-PAY-01",50_000L,
+                "Partial fabric supplier payment for DEMO-PO-FABRIC");
+        backend.scheduling().setSupplierCapacity(admin,supplierId,150L,1);
     }
 
     /** IDs and totals are read from the persisted workflow rather than assumed generated identities. */

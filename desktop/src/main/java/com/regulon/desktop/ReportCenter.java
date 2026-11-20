@@ -18,11 +18,13 @@ final class ReportCenter {
             var b=app.backend();var s=app.session();var reports=new ArrayList<Report>();
             var orders=all((l,o)->b.orders().search(s,null,null,null,l,o));
             var orderRows=new ArrayList<List<String>>();orderRows.add(List.of("Order","Customer","Status","Due date","Ordered units","Shipped units","Outstanding units"));
-            var costRows=new ArrayList<List<String>>();costRows.add(List.of("Order","Estimated TRY","Recorded actual TRY","Production records","Material cost records","Operation entries"));
+            var costRows=new ArrayList<List<String>>();costRows.add(List.of("Order","Net sales TRY","Grand total TRY","Estimated TRY","Recorded actual TRY","Actual profit TRY","Margin %","Production records","Material cost records","Operation entries"));
             for(var order:orders){
                 long ordered=0,shipped=0,remaining=0;for(var line:all((l,o)->b.reports().orderFulfillment(s,order.id(),l,o))){ordered=Math.addExact(ordered,line.orderedQuantity());shipped=Math.addExact(shipped,line.shippedQuantity());remaining=Math.addExact(remaining,line.remainingQuantity());}
                 orderRows.add(List.of(order.orderNumber(),b.customers().get(s,order.customerId()).name(),Display.status(order.status()),b.fulfillment().schedule(s,order.id()).map(d->d.dueDate().toString()).orElse("Not set"),Long.toString(ordered),Long.toString(shipped),Long.toString(remaining)));
-                var cost=b.costing().orderSummary(s,order.id());costRows.add(List.of(order.orderNumber(),money(cost.estimatedTotalMinor()),money(cost.actualTotalMinor()),Long.toString(cost.productionCount()),Long.toString(cost.materialCostedProductionCount()),Long.toString(cost.operationEntryCount())));
+                var cost=b.costing().orderSummary(s,order.id());
+                var prof=b.accounting().orderProfitability(s,order.id());
+                costRows.add(List.of(order.orderNumber(),money(prof.netSalesMinor()),money(prof.totalSalesMinor()),money(cost.estimatedTotalMinor()),money(cost.actualTotalMinor()),money(prof.actualProfitMinor()),Display.percentBp(prof.actualMarginBp()),Long.toString(cost.productionCount()),Long.toString(cost.materialCostedProductionCount()),Long.toString(cost.operationEntryCount())));
             }
             reports.add(new Report("Orders",orderRows));
             var stock=new ArrayList<List<String>>();stock.add(List.of("Warehouse","Material code","Material","Unit","On hand","Reserved","Available"));

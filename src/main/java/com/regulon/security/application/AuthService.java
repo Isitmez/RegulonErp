@@ -152,6 +152,38 @@ public final class AuthService {
         });
     }
 
+    public void resetPassword(Session session, long userId, char[] newPassword) {
+        if (userId <= 0) throw new RegulonException(ErrorCode.INVALID_INPUT, "User id must be positive");
+        transactions.inTransaction(connection -> authorization.require(connection, session, Permission.MANAGE_USERS));
+        String hash = passwords.hash(newPassword);
+        transactions.inTransaction(connection -> {
+            long actor = authorization.require(connection, session, Permission.MANAGE_USERS);
+            requireUser(connection, userId);
+            repository.updatePassword(connection, userId, hash, actor != userId);
+            repository.audit(connection, actor, "PASSWORD_RESET", userId, clock.millis());
+            return null;
+        });
+    }
+
+    public void changePassword(Session session, char[] currentPassword, char[] newPassword) {
+        SecurityRepository.Account snapshot = transactions.inTransaction(connection -> {
+            long actor = authorization.require(connection, session, Permission.READ_OPERATIONS);
+            return requireUser(connection, actor);
+        });
+        boolean verified = passwords.verify(currentPassword, snapshot.passwordHash());
+        if (!verified) {
+            throw new RegulonException(ErrorCode.INVALID_INPUT, "Current password is incorrect");
+        }
+        String hash = passwords.hash(newPassword);
+        transactions.inTransaction(connection -> {
+            long actor = authorization.require(connection, session, Permission.READ_OPERATIONS);
+            requireUser(connection, actor);
+            repository.updatePassword(connection, actor, hash, false);
+            repository.audit(connection, actor, "PASSWORD_CHANGED", actor, clock.millis());
+            return null;
+        });
+    }
+
     public List<UserView> listUsers(Session session) {
         return transactions.inTransaction(connection -> {
             authorization.require(connection, session, Permission.MANAGE_USERS);
