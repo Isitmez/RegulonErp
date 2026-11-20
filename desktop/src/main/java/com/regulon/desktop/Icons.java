@@ -31,6 +31,7 @@ final class Icons {
             case "Reports" -> "M3 18 V11 M8 18 V6 M13 18 V9 M18 18 V2";
             case "Products", "Master Data" -> "M3 3 H9 V9 H3 Z M12 3 H18 V9 H12 Z M3 12 H9 V18 H3 Z M12 12 H18 V18 H12 Z";
             case "Administration" -> "M10 9 A3 3 0 1 0 10 3 A3 3 0 1 0 10 9 M3 18 V15 Q3 11 10 11 Q17 11 17 15 V18";
+            case "Settings" -> "M3 5 H17 M7 3 V7 M3 10 H17 M13 8 V12 M3 15 H17 M9 13 V17";
             default -> "M4 10 H16 M10 4 V16";
         };
         var shape = new SVGPath(); shape.setContent(path); shape.setFill(null); shape.setStroke(Color.web("#b8d9cb")); shape.setStrokeWidth(1.5);

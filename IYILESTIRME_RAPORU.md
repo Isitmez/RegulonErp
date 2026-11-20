@@ -1,7 +1,7 @@
 # REGULON ERP — Eksikler, Taslak Noktalar ve İyileştirme Yol Haritası
 
 **Tarih:** 20 Kasım 2026  
-**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V009`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
+**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V010`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
 
 Bu rapor, yeni özellik ve modül geliştirmelerine başlamadan önce projede **yarım kalmış**, **backend'de yazılıp arayüze bağlanmamış**, **taslak/eksik bırakılmış** veya **henüz tasarlanmamış** noktaları öncelik sırasına göre listeler.
 
@@ -145,13 +145,24 @@ Dokümantasyonda (`desktop/README.md` satır 76) mevcut sürümün kapsamı dı�
 
 ---
 
-### 5.2. – 5.5. Sıradaki Büyük ERP Yetenekleri
+### 5.2. [Tamamlandı] Genel Sistem Ayarları Ekranı (`Settings`)
+- **Konum:** `V010__system_settings.sql`, `MigrationRunner.java`, `DocumentType.java`, `SystemSettings.java`, `SystemSettingsInput.java`, `SettingsRepository.java`, `SettingsService.java`, `RegulonDesktop.java`, `ModuleScreens.java`, `Icons.java`, `TransferSubcontractScreens.java`, `CollectionReturnScreens.java`, `ExportActions.java` ve `ReportExport.java`
+- **Uygulanan Mimari ve İyileştirme Adımları:**
+  1. **Veritabanı Sistem Ayarları Şeması (`V010__system_settings.sql`):** Silinmeye karşı trigger korumalı (`trg_system_settings_no_delete`), tek satırlık (`id = 1`) ve `STRICT` tipli `system_settings` tablosu oluşturuldu. Şirket adı, iletişim bilgisi, rapor antet başlığı, varsayılan para birimi (`TRY`), varsayılan malzeme birimi (`METER`/`PIECE`/`KILOGRAM`), varsayılan kritik stok eşiği, varsayılan üretim termin süresi (gün) ve 10 farklı evrak türünün numara önekleri (`SO-`, `PO-`, `PROD-`, `CUT-`, `SEW-`, `QC-`, `SHP-`, `TRF-`, `RET-`, `SUB-`) veritabanı düzeyinde kalıcı hale getirildi.
+  2. **Akıllı Sıradaki Evrak Numarası Üretici (`SettingsService.suggestNextNumber`):** Her evrak türü için ilgili tablodaki en yüksek kayıt sırasını ve tanımlı öneki birleştirip çakışma kontrolü yaparak sıradaki boş evrak numarasını (`SO-001`, `PO-002`, `PROD-003` vb.) otomatik öneren servis katmanı yazıldı.
+  3. **Sol Menüde Bağımsız `Settings` Ekranı (`RegulonDesktop.java` & `ModuleScreens.java`):** Sol navigasyon menüsünde **Administration** altına bağımsız **`Settings`** menüsü eklendi. Ekranda şirket/rapor profili, operasyonel varsayılanlar, 10 evrak şablonunun canlı sıradaki numara önizlemesi ve **`Edit company & operational defaults`** ile **`Edit document number prefixes`** düzenleme formları sunuldu.
+  4. **Tüm Evrak Formları, Üst Çubuk (Topbar) ve PDF Rapor Anteti Entegrasyonu:**
+     - Sipariş, satın alma (manuel ve MRP), üretim planlama, kesim, dikim, kalite kontrol, sevkiyat, depo transferi, müşteri iadesi ve fason iş oluşturma pencerelerinde evrak numaralarının ve varsayılan üretim bitiş tarihlerinin otomatik doldurulması sağlandı.
+     - Yeni malzeme kartı açılışında varsayılan birim, kritik stok kontrolünde (`Low-stock check`) varsayılan eşik değer otomatik seçili/dolu hale getirildi.
+     - Uygulama üst çubuğunda (`topbar`) ve dışa aktarılan **PDF raporlarının** üst antetinde (`ReportExport.java`) sistem ayarlarındaki şirket unvanı, iletişim bilgisi ve rapor başlığının dinamik olarak yer alması sağlandı.
 
-2. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
+---
+
+### 5.3. – 5.5. Kalan Büyük ERP Yetenekleri
+
+3. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
    - Mevcut yerel SQLite mimarisinin, yerel ağda (LAN) birden fazla kullanıcının aynı anda bağlanabileceği bir sunucu (HTTP/REST API + merkezi veritabanı) yapısına taşınması.
-3. **Satış Fiyatlandırması, Faturalama ve Cari Hesap (Muhasebe) Modülü:**
+4. **Satış Fiyatlandırması, Faturalama ve Cari Hesap (Muhasebe) Modülü:**
    - Müşteri sipariş satırlarına birim satış fiyatı, iskonto, KDV ve toplam sipariş tutarı eklenmesi; tedarikçi satın alma fiyatlarının sipariş aşamasında kaydedilmesi ve sipariş karlılık (satış tutarı − gerçekleşen üretim maliyeti) analizi.
-4. **Otomatik Üretim Çizelgeleme ve Kapasite Planlama:**
+5. **Otomatik Üretim Çizelgeleme ve Kapasite Planlama:**
    - Kesim, dikim ve fason atölye kapasitelerine göre üretim emirlerinin başlangıç/bitiş tarihlerinin ve darboğazların otomatik hesaplanması.
-5. **Genel Sistem Ayarları Ekranı:**
-   - Şirket bilgileri, rapor başlıkları, varsayılan para birimi/birimler ve evrak numarası şablonlarının (`SO-`, `PO-`, `PROD-`) uygulama içinden yönetilmesi.

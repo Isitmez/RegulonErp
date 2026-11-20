@@ -15,6 +15,7 @@ import com.regulon.purchasing.domain.*;
 import com.regulon.shipment.domain.Shipment;
 import com.regulon.shipment.domain.ShipmentStatus;
 import com.regulon.security.domain.*;
+import com.regulon.settings.domain.*;
 import javafx.collections.FXCollections;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -57,6 +58,7 @@ final class ModuleScreens {
             case "Reports" -> "reports";
             case "Master Data" -> "definitions";
             case "Administration" -> "management";
+            case "Settings" -> "settings";
             default -> throw new IllegalArgumentException("Unknown module");
         };
     }
@@ -73,6 +75,7 @@ final class ModuleScreens {
             case "Reports" -> reports();
             case "Master Data" -> definitions();
             case "Administration" -> management();
+            case "Settings" -> settings();
             default -> throw new IllegalArgumentException("Unknown module");
         }
     }
@@ -193,10 +196,14 @@ final class ModuleScreens {
         });
     }
 
+    private record CreateOrderOptions(List<Customer> customers, String nextNumber) {
+    }
+
     void createOrder() {
-        app.run(() -> all((limit, offset) -> b.customers().list(s, limit, offset)), customers -> {
-            var f = form("New customer order").text("number", "Order number", "").pick("customer", "Customer",
-                    customers, Customer::name);
+        app.run(() -> new CreateOrderOptions(all((limit, offset) -> b.customers().list(s, limit, offset)),
+                b.settings().suggestNextNumber(s, DocumentType.CUSTOMER_ORDER)), options -> {
+            var f = form("New customer order").text("number", "Order number", options.nextNumber()).pick("customer", "Customer",
+                    options.customers(), Customer::name);
             edit(f, data -> {
                 String number = data.text("number");
                 long customer = data.choice("customer", Customer.class).id();
@@ -397,6 +404,9 @@ final class ModuleScreens {
         });
     }
 
+    private record MrpSupplierOptions(List<Supplier> suppliers, String purchasePrefix) {
+    }
+
     private void createPurchaseFromShortages(CustomerOrder order, long warehouseId, Map<Long, Long> selectedBoms,
             List<MaterialRequirement> requirements, Map<Long, Long> openOrdered, int existingPoCount,
             Map<Long, Material> materials) {
@@ -411,12 +421,15 @@ final class ModuleScreens {
             app.showNotice("All material shortages for this order are already covered by active purchase orders.");
             return;
         }
-        app.run(() -> all((limit, offset) -> b.suppliers().list(s, limit, offset)), suppliers -> {
+        app.run(() -> new MrpSupplierOptions(
+                all((limit, offset) -> b.suppliers().list(s, limit, offset)),
+                b.settings().get(s).purchasePrefix()), options -> {
+            var suppliers = options.suppliers();
             if (suppliers.isEmpty()) {
                 app.showNotice("Create a supplier in Master Data before generating a purchase order.");
                 return;
             }
-            String suggestedNumber = "PO-" + order.orderNumber() + "-" + (existingPoCount + 1);
+            String suggestedNumber = options.purchasePrefix() + order.orderNumber() + "-" + (existingPoCount + 1);
             if (suggestedNumber.length() > 64) {
                 suggestedNumber = suggestedNumber.substring(0, 64);
             }
@@ -562,10 +575,14 @@ final class ModuleScreens {
         });
     }
 
+    private record CreatePurchaseOptions(List<Supplier> suppliers, String nextNumber) {
+    }
+
     private void createPurchase() {
-        app.run(() -> all((limit, offset) -> b.suppliers().list(s, limit, offset)),
-                suppliers -> edit(form("Create purchase order").text("number", "Purchase order number", "")
-                        .pick("supplier", "Supplier", suppliers, Supplier::name), data -> {
+        app.run(() -> new CreatePurchaseOptions(all((limit, offset) -> b.suppliers().list(s, limit, offset)),
+                b.settings().suggestNextNumber(s, DocumentType.PURCHASE_ORDER)),
+                options -> edit(form("Create purchase order").text("number", "Purchase order number", options.nextNumber())
+                        .pick("supplier", "Supplier", options.suppliers(), Supplier::name), data -> {
                             String number = data.text("number");
                             long supplier = data.choice("supplier", Supplier.class).id();
                             load(() -> b.purchasing().create(s, number, supplier), () -> app.navigate("Purchasing"));
@@ -638,25 +655,27 @@ final class ModuleScreens {
     }
 
     void checkLowStock(Warehouse warehouse, VBox target) {
-        edit(form("Low-stock check - " + warehouse.name())
-                .text("threshold", "Available quantity threshold (material base unit)", "10"), data -> {
-                    long threshold = data.fixed("threshold");
-                    app.run(() -> {
-                        var rows = new ArrayList<LowStockRow>();
-                        for (var bal : all((l, o) -> b.inventory().lowStock(s, warehouse.id(), threshold, l, o))) {
-                            rows.add(new LowStockRow(bal, b.materials().get(s, bal.materialId())));
-                        }
-                        return rows;
-                    }, rows -> {
-                        var lowTable = table(rows,
-                                col("Material", r -> "#" + r.material().id() + " · " + r.material().code() + " - " + r.material().name()),
-                                col("Unit", r -> Display.unit(r.material().unit())),
-                                col("On hand", r -> Display.quantity(r.balance().physicalQuantity())),
-                                col("Reserved", r -> Display.quantity(r.balance().reservedQuantity())),
-                                col("Available", r -> Display.quantity(r.balance().availableQuantity())));
-                        target.getChildren().setAll(panel("Low-stock materials (≤ " + Display.quantity(threshold) + ")", lowTable));
+        app.run(() -> b.settings().get(s).defaultLowStockThreshold(), defaultThreshold -> {
+            edit(form("Low-stock check - " + warehouse.name())
+                    .text("threshold", "Available quantity threshold (material base unit)", Display.quantity(defaultThreshold)), data -> {
+                        long threshold = data.fixed("threshold");
+                        app.run(() -> {
+                            var rows = new ArrayList<LowStockRow>();
+                            for (var bal : all((l, o) -> b.inventory().lowStock(s, warehouse.id(), threshold, l, o))) {
+                                rows.add(new LowStockRow(bal, b.materials().get(s, bal.materialId())));
+                            }
+                            return rows;
+                        }, rows -> {
+                            var lowTable = table(rows,
+                                    col("Material", r -> "#" + r.material().id() + " · " + r.material().code() + " - " + r.material().name()),
+                                    col("Unit", r -> Display.unit(r.material().unit())),
+                                    col("On hand", r -> Display.quantity(r.balance().physicalQuantity())),
+                                    col("Reserved", r -> Display.quantity(r.balance().reservedQuantity())),
+                                    col("Available", r -> Display.quantity(r.balance().availableQuantity())));
+                            target.getChildren().setAll(panel("Low-stock materials (≤ " + Display.quantity(threshold) + ")", lowTable));
+                        });
                     });
-                });
+        });
     }
 
     private record LotsViewData(List<StockLot> lots, Map<Long, Material> materials) {
@@ -773,6 +792,9 @@ final class ModuleScreens {
         }
     }
 
+    private record CreateProductionOptions(List<PlanChoice> choices, String nextNumber, int leadDays) {
+    }
+
     private void createProduction() {
         app.run(() -> {
             var options = new ArrayList<PlanChoice>();
@@ -783,11 +805,13 @@ final class ModuleScreens {
                         for (var bom : all((limit, offset) -> b.boms().list(s, line.variantId(), limit, offset)))
                             options.add(new PlanChoice(order, line, bom,
                                     b.products().getVariant(s, line.variantId()).sku()));
-            return options;
-        }, options -> edit(form("Plan production").text("number", "Production order no.", "")
-                .pick("source", "Order / product / BOM", options, PlanChoice::title)
+            var settings = b.settings().get(s);
+            return new CreateProductionOptions(options, b.settings().suggestNextNumber(s, DocumentType.PRODUCTION_ORDER),
+                    settings.defaultProductionLeadDays());
+        }, options -> edit(form("Plan production").text("number", "Production order no.", options.nextNumber())
+                .pick("source", "Order / product / BOM", options.choices(), PlanChoice::title)
                 .text("quantity", "Planned (units)", "1").date("start", "Start", LocalDate.now())
-                .date("end", "End", LocalDate.now().plusDays(7)), data -> {
+                .date("end", "End", LocalDate.now().plusDays(options.leadDays())), data -> {
                     var source = data.choice("source", PlanChoice.class);
                     String number = data.text("number");
                     long quantity = data.whole("quantity");
@@ -829,13 +853,14 @@ final class ModuleScreens {
                             });
                             body.getChildren()
                                     .setAll(tools(action("+ Cutting batch", Permission.MANAGE_PRODUCTION,
-                                            () -> edit(form("Create cutting batch").text("number", "Cutting no.", "")
-                                                    .text("quantity", "Planned (units)", "1"), data -> {
-                                                        String number = data.text("number");
-                                                        long quantity = data.whole("quantity");
-                                                        load(() -> b.cutting().create(s, number, production.id(),
-                                                                quantity), () -> app.navigate("Cutting"));
-                                                    })),
+                                            () -> app.run(() -> b.settings().suggestNextNumber(s, DocumentType.CUTTING_BATCH),
+                                                    nextNo -> edit(form("Create cutting batch").text("number", "Cutting no.", nextNo)
+                                                            .text("quantity", "Planned (units)", "1"), data -> {
+                                                                String number = data.text("number");
+                                                                long quantity = data.whole("quantity");
+                                                                load(() -> b.cutting().create(s, number, production.id(),
+                                                                        quantity), () -> app.navigate("Cutting"));
+                                                            }))),
                                             selected("Allocate fabric", Permission.MANAGE_PRODUCTION, list,
                                                     this::allocate),
                                             selected("Complete cutting", Permission.MANAGE_PRODUCTION, list,
@@ -915,12 +940,13 @@ final class ModuleScreens {
                             });
                             body.getChildren().setAll(tools(action("+ Receive from cutting",
                                     Permission.MANAGE_PRODUCTION,
-                                    () -> app.run(() -> all(
-                                            (limit, offset) -> b.cutting().list(s, production.id(), limit, offset)),
-                                            cuts -> {
-                                                edit(form("Receive for sewing").text("number", "Sewing no.", "")
+                                    () -> app.run(() -> new SewingCreateOptions(
+                                            all((limit, offset) -> b.cutting().list(s, production.id(), limit, offset)),
+                                            b.settings().suggestNextNumber(s, DocumentType.SEWING_RECORD)),
+                                            opts -> {
+                                                edit(form("Receive for sewing").text("number", "Sewing no.", opts.nextNumber())
                                                         .pick("cut", "Cutting batch",
-                                                                cuts.stream().filter(c -> c.completedQuantity() > 0)
+                                                                opts.cuts().stream().filter(c -> c.completedQuantity() > 0)
                                                                         .toList(),
                                                                 CuttingRecord::cuttingNumber)
                                                         .text("quantity", "Received (units)", "1"), data -> {
@@ -949,7 +975,10 @@ final class ModuleScreens {
                         }));
     }
 
-    private record InspectionOptions(List<SewingRecord> sewing, List<Warehouse> warehouses) {
+    private record SewingCreateOptions(List<CuttingRecord> cuts, String nextNumber) {
+    }
+
+    private record InspectionOptions(List<SewingRecord> sewing, List<Warehouse> warehouses, String nextNumber) {
     }
 
     private void quality() {
@@ -984,8 +1013,9 @@ final class ModuleScreens {
                             body.getChildren().setAll(tools(action("+ Create inspection", Permission.MANAGE_QUALITY,
                                     () -> app.run(() -> new InspectionOptions(
                                             all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)),
-                                            warehouses()), choices -> {
-                                                edit(form("Quality inspection").text("number", "Inspection no.", "")
+                                            warehouses(),
+                                            b.settings().suggestNextNumber(s, DocumentType.QUALITY_INSPECTION)), choices -> {
+                                                edit(form("Quality inspection").text("number", "Inspection no.", choices.nextNumber())
                                                         .pick("sewing", "Sewing record", choices.sewing(),
                                                                 SewingRecord::sewingNumber)
                                                         .pick("warehouse", "Finished goods warehouse",
@@ -1192,10 +1222,11 @@ final class ModuleScreens {
             content.getChildren()
                     .addAll(tools(
                             action("+ New shipment", Permission.MANAGE_SHIPMENTS,
-                                    () -> app.run(this::orders,
+                                    () -> app.run(() -> new CreateShipmentOptions(orders(),
+                                            b.settings().suggestNextNumber(s, DocumentType.SHIPMENT)),
                                             options -> edit(
-                                                    form("Create shipment").text("number", "Shipment no.", "").pick(
-                                                            "order", "Order", options, CustomerOrder::orderNumber),
+                                                    form("Create shipment").text("number", "Shipment no.", options.nextNumber()).pick(
+                                                            "order", "Order", options.orders(), CustomerOrder::orderNumber),
                                                     data -> {
                                                         String number = data.text("number");
                                                         long order = data.choice("order", CustomerOrder.class).id();
@@ -1217,6 +1248,9 @@ final class ModuleScreens {
                             panel("Shipment records", list), details,
                             note("A posted dispatch does not confirm delivery to the recipient. Draft shipments do not reserve stock."));
         });
+    }
+
+    private record CreateShipmentOptions(List<CustomerOrder> orders, String nextNumber) {
     }
 
     private record StockChoice(com.regulon.shipment.domain.FinishedStock stock, String title) {
@@ -1346,19 +1380,21 @@ final class ModuleScreens {
     }
 
     private void editMaterial(Material current) {
-        var f = form(current == null ? "New material" : "Edit material - #" + current.id())
-                .text("code", "Material code", current == null ? "" : current.code())
-                .text("name", "Material name", current == null ? "" : current.name())
-                .pick("unit", "Unit", List.of(MaterialUnit.values()), current == null ? null : current.unit(), Display::unit);
-        if (current != null) f.note("Note: Material unit cannot be changed if the material is already used in BOMs, stock lots or purchase orders.");
-        edit(f, d -> {
-                    String code = d.text("code"), name = d.text("name");
-                    var unit = d.choice("unit", MaterialUnit.class);
-                    load(() -> current == null
-                            ? b.materials().create(s, code, name, unit)
-                            : b.materials().update(s, current.id(), code, name, unit),
-                            () -> app.navigate("Master Data"));
-                });
+        app.run(() -> current != null ? current.unit() : b.settings().get(s).defaultMaterialUnit(), initialUnit -> {
+            var f = form(current == null ? "New material" : "Edit material - #" + current.id())
+                    .text("code", "Material code", current == null ? "" : current.code())
+                    .text("name", "Material name", current == null ? "" : current.name())
+                    .pick("unit", "Unit", List.of(MaterialUnit.values()), initialUnit, Display::unit);
+            if (current != null) f.note("Note: Material unit cannot be changed if the material is already used in BOMs, stock lots or purchase orders.");
+            edit(f, d -> {
+                String code = d.text("code"), name = d.text("name");
+                var unit = d.choice("unit", MaterialUnit.class);
+                load(() -> current == null
+                        ? b.materials().create(s, code, name, unit)
+                        : b.materials().update(s, current.id(), code, name, unit),
+                        () -> app.navigate("Master Data"));
+            });
+        });
     }
 
     private void editWarehouse(Warehouse current) {
@@ -1537,8 +1573,135 @@ final class ModuleScreens {
             ProductImages.copyAssets(backupPath, restored);
             return restored;
         }, restored -> {
-            app. navigate("Administration");
+            app.navigate("Administration");
             app.showNotice("Backup and product photos restored to new file: " + restored.getFileName());
+        });
+    }
+
+    private record SettingsViewData(SystemSettings settings, Map<DocumentType, String> nextNumbers) {
+    }
+
+    private record SettingItemRow(String section, String parameter, String value) {
+    }
+
+    private record PrefixTemplateRow(String documentType, String prefix, String nextSuggested) {
+    }
+
+    private void settings() {
+        var content = app.page("System Settings",
+                "Company profile, PDF report headers, default units/thresholds and document numbering templates.");
+        app.run(() -> new SettingsViewData(b.settings().get(s), b.settings().suggestAllNextNumbers(s)), data -> {
+            var current = data.settings();
+            var next = data.nextNumbers();
+            var summaryRows = List.of(
+                    new SettingItemRow("Company & Reporting", "Company name", current.companyName()),
+                    new SettingItemRow("Company & Reporting", "Contact / address",
+                            current.companyContact().isBlank() ? "—" : current.companyContact()),
+                    new SettingItemRow("Company & Reporting", "PDF / report header", current.reportHeader()),
+                    new SettingItemRow("Company & Reporting", "Default currency", current.currencyCode() + " (₺)"),
+                    new SettingItemRow("Operational Defaults", "Default material unit",
+                            Display.unit(current.defaultMaterialUnit())),
+                    new SettingItemRow("Operational Defaults", "Default low-stock threshold",
+                            Display.quantity(current.defaultLowStockThreshold())),
+                    new SettingItemRow("Operational Defaults", "Default production lead time",
+                            current.defaultProductionLeadDays() + " days"),
+                    new SettingItemRow("Audit", "Last updated (UTC+3)", Display.time(current.updatedAt())));
+            var summaryTable = table(summaryRows,
+                    col("Category", SettingItemRow::section),
+                    col("Setting", SettingItemRow::parameter),
+                    col("Current value", SettingItemRow::value));
+
+            var prefixRows = List.of(
+                    new PrefixTemplateRow("Customer Order", current.orderPrefix(),
+                            next.getOrDefault(DocumentType.CUSTOMER_ORDER, "—")),
+                    new PrefixTemplateRow("Purchase Order", current.purchasePrefix(),
+                            next.getOrDefault(DocumentType.PURCHASE_ORDER, "—")),
+                    new PrefixTemplateRow("Production Order", current.productionPrefix(),
+                            next.getOrDefault(DocumentType.PRODUCTION_ORDER, "—")),
+                    new PrefixTemplateRow("Cutting Batch", current.cuttingPrefix(),
+                            next.getOrDefault(DocumentType.CUTTING_BATCH, "—")),
+                    new PrefixTemplateRow("Sewing Record", current.sewingPrefix(),
+                            next.getOrDefault(DocumentType.SEWING_RECORD, "—")),
+                    new PrefixTemplateRow("Quality Inspection", current.qualityPrefix(),
+                            next.getOrDefault(DocumentType.QUALITY_INSPECTION, "—")),
+                    new PrefixTemplateRow("Shipment", current.shipmentPrefix(),
+                            next.getOrDefault(DocumentType.SHIPMENT, "—")),
+                    new PrefixTemplateRow("Warehouse Transfer", current.transferPrefix(),
+                            next.getOrDefault(DocumentType.WAREHOUSE_TRANSFER, "—")),
+                    new PrefixTemplateRow("Customer Return", current.returnPrefix(),
+                            next.getOrDefault(DocumentType.CUSTOMER_RETURN, "—")),
+                    new PrefixTemplateRow("Subcontract Job", current.subcontractPrefix(),
+                            next.getOrDefault(DocumentType.SUBCONTRACT_JOB, "—")));
+            var prefixTable = table(prefixRows,
+                    col("Document type", PrefixTemplateRow::documentType),
+                    col("Configured prefix", PrefixTemplateRow::prefix),
+                    col("Next suggested number", PrefixTemplateRow::nextSuggested));
+
+            content.getChildren().addAll(
+                    tools(action("Edit company & operational defaults", Permission.MANAGE_USERS,
+                            () -> editCompanyAndDefaults(current)),
+                            action("Edit document number prefixes", Permission.MANAGE_USERS,
+                                    () -> editDocumentPrefixes(current))),
+                    panel("Company profile, report header & operational defaults", summaryTable),
+                    panel("Document number templates & live sequence preview", prefixTable),
+                    note("Changes take effect immediately across new document forms, topbar company title and PDF report exports."));
+        });
+    }
+
+    private void editCompanyAndDefaults(SystemSettings current) {
+        var f = form("Edit company & operational defaults")
+                .text("companyName", "Company name", current.companyName())
+                .text("companyContact", "Company address / contact (optional)", current.companyContact())
+                .text("reportHeader", "Report header title", current.reportHeader())
+                .pick("defaultUnit", "Default material unit", List.of(MaterialUnit.values()),
+                        current.defaultMaterialUnit(), Display::unit)
+                .text("lowStock", "Default low-stock threshold (base unit)",
+                        Display.quantity(current.defaultLowStockThreshold()))
+                .text("leadDays", "Default production lead time (days, 1–365)",
+                        Integer.toString(current.defaultProductionLeadDays()));
+        edit(f, d -> {
+            String companyName = d.text("companyName");
+            String companyContact = d.text("companyContact");
+            String reportHeader = d.text("reportHeader");
+            MaterialUnit defaultUnit = d.choice("defaultUnit", MaterialUnit.class);
+            long lowStock = d.fixed("lowStock");
+            int leadDays = (int) d.whole("leadDays");
+            var input = new SystemSettingsInput(
+                    companyName, companyContact, reportHeader, defaultUnit, lowStock, leadDays,
+                    current.orderPrefix(), current.purchasePrefix(), current.productionPrefix(),
+                    current.cuttingPrefix(), current.sewingPrefix(), current.qualityPrefix(),
+                    current.shipmentPrefix(), current.transferPrefix(), current.returnPrefix(),
+                    current.subcontractPrefix());
+            load(() -> b.settings().update(s, input), () -> {
+                app.refreshCompanyTitle();
+                app.navigate("Settings");
+            });
+        });
+    }
+
+    private void editDocumentPrefixes(SystemSettings current) {
+        var f = form("Edit document number prefixes")
+                .note("Use uppercase letters, digits, dots, underscores or hyphens (1–20 characters, e.g. SO-, PO-, PROD-).")
+                .text("order", "Customer order prefix", current.orderPrefix())
+                .text("purchase", "Purchase order prefix", current.purchasePrefix())
+                .text("production", "Production order prefix", current.productionPrefix())
+                .text("cutting", "Cutting batch prefix", current.cuttingPrefix())
+                .text("sewing", "Sewing record prefix", current.sewingPrefix())
+                .text("quality", "Quality inspection prefix", current.qualityPrefix())
+                .text("shipment", "Shipment prefix", current.shipmentPrefix())
+                .text("transfer", "Warehouse transfer prefix", current.transferPrefix())
+                .text("returnPrefix", "Customer return prefix", current.returnPrefix())
+                .text("subcontract", "Subcontract job prefix", current.subcontractPrefix());
+        edit(f, d -> {
+            var input = new SystemSettingsInput(
+                    current.companyName(), current.companyContact(), current.reportHeader(),
+                    current.defaultMaterialUnit(), current.defaultLowStockThreshold(),
+                    current.defaultProductionLeadDays(),
+                    d.text("order"), d.text("purchase"), d.text("production"),
+                    d.text("cutting"), d.text("sewing"), d.text("quality"),
+                    d.text("shipment"), d.text("transfer"), d.text("returnPrefix"),
+                    d.text("subcontract"));
+            load(() -> b.settings().update(s, input), () -> app.navigate("Settings"));
         });
     }
 }

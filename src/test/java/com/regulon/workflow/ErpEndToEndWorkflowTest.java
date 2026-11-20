@@ -9,6 +9,8 @@ import com.regulon.materials.domain.BomComponentInput;
 import com.regulon.orders.domain.OrderStatus;
 import com.regulon.purchasing.domain.PurchaseStatus;
 import com.regulon.purchasing.domain.ReceiptLineInput;
+import com.regulon.settings.domain.DocumentType;
+import com.regulon.settings.domain.SystemSettingsInput;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -228,5 +230,61 @@ class ErpEndToEndWorkflowTest {
         assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_ORDERED".equals(e.event())));
         assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_RECEIVED".equals(e.event())));
         assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_CANCELLED".equals(e.event())));
+    }
+
+    @Test
+    void systemSettingsUpdateAndDocumentNumberSuggestionsWork() {
+        var config = new DatabaseConfig(tempDir.resolve("system-settings.db"), 5_000);
+        var backend = Backend.initialize(config);
+        char[] password = "AdminPassword123!".toCharArray();
+        backend.auth().bootstrapAdmin("admin", password);
+        var s = backend.auth().authenticate("admin", password);
+
+        // Verify initial default settings (Item 5.5)
+        var initial = backend.settings().get(s);
+        assertEquals("REGULON Textile Manufacturing", initial.companyName());
+        assertEquals("TRY", initial.currencyCode());
+        assertEquals(MaterialUnit.METER, initial.defaultMaterialUnit());
+        assertEquals(10_000L, initial.defaultLowStockThreshold());
+        assertEquals(7, initial.defaultProductionLeadDays());
+        assertEquals("SO-", initial.orderPrefix());
+        assertEquals("PO-", initial.purchasePrefix());
+        assertEquals("PROD-", initial.productionPrefix());
+
+        // Next number suggestion before and after creating an order
+        assertEquals("SO-001", backend.settings().suggestNextNumber(s, DocumentType.CUSTOMER_ORDER));
+        var customer = backend.customers().create(s, "CUST-SET", "Settings Customer", null, null);
+        backend.orders().create(s, "SO-001", customer.id());
+        assertEquals("SO-002", backend.settings().suggestNextNumber(s, DocumentType.CUSTOMER_ORDER));
+
+        // Update settings with custom company profile, defaults, and document prefixes
+        var updated = backend.settings().update(s, new SystemSettingsInput(
+                "Anadolu Tekstil San. ve Tic. A.S.",
+                "Merter Tekstil Merkezi, Istanbul · +90 212 555 00 00",
+                "URETIM VE OPERASYON RAPORU",
+                MaterialUnit.KILOGRAM,
+                25_000L,
+                14,
+                "ORD-", "PUR-", "PRD-", "KES-", "DIK-",
+                "KAL-", "SVK-", "TRN-", "IAD-", "FSN-"));
+        assertEquals("Anadolu Tekstil San. ve Tic. A.S.", updated.companyName());
+        assertEquals("Merter Tekstil Merkezi, Istanbul · +90 212 555 00 00", updated.companyContact());
+        assertEquals("URETIM VE OPERASYON RAPORU", updated.reportHeader());
+        assertEquals(MaterialUnit.KILOGRAM, updated.defaultMaterialUnit());
+        assertEquals(25_000L, updated.defaultLowStockThreshold());
+        assertEquals(14, updated.defaultProductionLeadDays());
+        assertEquals("ORD-", updated.orderPrefix());
+        assertEquals("PUR-", updated.purchasePrefix());
+        assertEquals("PRD-", updated.productionPrefix());
+
+        var nextMap = backend.settings().suggestAllNextNumbers(s);
+        assertEquals("ORD-002", nextMap.get(DocumentType.CUSTOMER_ORDER));
+        assertEquals("PUR-001", nextMap.get(DocumentType.PURCHASE_ORDER));
+        assertEquals("PRD-001", nextMap.get(DocumentType.PRODUCTION_ORDER));
+        assertEquals("FSN-001", nextMap.get(DocumentType.SUBCONTRACT_JOB));
+
+        // Activity History should contain Settings UPDATED entry
+        var events = backend.history().list(s, "Anadolu Tekstil", "Settings", 50, 0);
+        assertTrue(events.stream().anyMatch(e -> "UPDATED".equals(e.action())));
     }
 }

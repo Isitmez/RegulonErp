@@ -3,6 +3,7 @@ import com.regulon.collections.domain.*;
 import com.regulon.returns.domain.*;
 import com.regulon.products.domain.Product;
 import com.regulon.security.domain.Permission;
+import com.regulon.settings.domain.DocumentType;
 import com.regulon.shipment.domain.ShipmentStatus;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -75,8 +76,9 @@ final class CollectionReturnScreens {
   });
  }
  private record ShippedItem(long id,String title){}
- private void createReturn(){var b=app.backend();var s=app.session();app.run(()->{var options=new ArrayList<ShippedItem>();for(var sh:all((l,o)->b.shipments().list(s,null,l,o)))if(sh.status()==ShipmentStatus.POSTED)for(var item:sh.items())options.add(new ShippedItem(item.id(),sh.shipmentNumber()+" / item "+item.id()+" / shipped "+item.quantity()));return options;},options->{
-  var f=new EntryForm(app.window(),"Receive return").text("number","Return number","").pick("item","Posted shipment item",options,ShippedItem::title).text("quantity","Returned quantity (units)","1").text("reason","Return reason","").note("The cumulative returned quantity cannot exceed the original shipped quantity.");
+ private record CreateReturnOptions(List<ShippedItem> items,String nextNumber){}
+ private void createReturn(){var b=app.backend();var s=app.session();app.run(()->{var options=new ArrayList<ShippedItem>();for(var sh:all((l,o)->b.shipments().list(s,null,l,o)))if(sh.status()==ShipmentStatus.POSTED)for(var item:sh.items())options.add(new ShippedItem(item.id(),sh.shipmentNumber()+" / item "+item.id()+" / shipped "+item.quantity()));return new CreateReturnOptions(options,b.settings().suggestNextNumber(s,DocumentType.CUSTOMER_RETURN));},options->{
+  var f=new EntryForm(app.window(),"Receive return").text("number","Return number",options.nextNumber()).pick("item","Posted shipment item",options.items(),ShippedItem::title).text("quantity","Returned quantity (units)","1").text("reason","Return reason","").note("The cumulative returned quantity cannot exceed the original shipped quantity.");
   edit(f,v->{String number=v.text("number"),reason=v.text("reason");long item=v.choice("item",ShippedItem.class).id(),quantity=v.whole("quantity");app.run(()->b.returns().create(s,number,item,quantity,reason),r->returns());});
  });}
  private void returnDecision(ReturnRecord r,boolean finish,boolean scrap){var f=new EntryForm(app.window(),scrap?"Scrap return":finish?"Complete rework":"Start rework").text("notes","Explanation","");edit(f,v->{String notes=v.text("notes");app.run(()->finish?app.backend().returns().resolve(app.session(),r.id(),scrap,notes):app.backend().returns().startRework(app.session(),r.id(),notes),updated->returns());});}

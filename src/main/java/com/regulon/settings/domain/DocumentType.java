@@ -1,0 +1,14 @@
+package com.regulon.settings.domain;
+
+public enum DocumentType {
+    CUSTOMER_ORDER,
+    PURCHASE_ORDER,
+    PRODUCTION_ORDER,
+    CUTTING_BATCH,
+    SEWING_RECORD,
+    QUALITY_INSPECTION,
+    SHIPMENT,
+    WAREHOUSE_TRANSFER,
+    CUSTOMER_RETURN,
+    SUBCONTRACT_JOB
+}

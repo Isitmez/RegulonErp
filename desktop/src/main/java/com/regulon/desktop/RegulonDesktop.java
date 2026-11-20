@@ -54,6 +54,7 @@ public final class RegulonDesktop extends Application {
     private ProductImages images;
     private ModuleScreens modules;
     private ProductCatalog catalog;
+    private Label topbarTitle;
     private final List<Button> navigation = new ArrayList<>();
 
     public static void main(String[] args) { launch(args); }
@@ -188,8 +189,8 @@ public final class RegulonDesktop extends Application {
         VBox.setMargin(logo, new Insets(2, 0, 10, 0));
         nav.getChildren().addAll(logo, label("OVERVIEW", "nav-caption"));
         var items = new VBox(1); navigation.clear();
-        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration")) {
-            if (name.equals("Administration") && !permissions.contains(Permission.MANAGE_USERS)) continue;
+        for (String name : List.of("Home", "Products", "Orders", "Material Requirements", "Purchasing", "Inventory & Warehouses", "Production Planning", "Cutting", "Sewing", "Quality Control", "Costing", "Shipments", "Reports", "Model & Collections", "Warehouse Transfers", "Returns & Rework", "Subcontracting", "Delivery Tracking", "Activity History", "Master Data", "Administration", "Settings")) {
+            if ((name.equals("Administration") || name.equals("Settings")) && !permissions.contains(Permission.MANAGE_USERS)) continue;
             if (name.equals("Production Planning")) items.getChildren().add(label("PRODUCTION OPERATIONS", "nav-group"));
             if (name.equals("Reports")) items.getChildren().add(label("WORKSPACE", "nav-group"));
             var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(10);
@@ -206,13 +207,30 @@ public final class RegulonDesktop extends Application {
         jump.setOnAction(event -> { if (jump.getValue() != null) navigate(jump.getValue()); });
         var topSpace = new Region(); HBox.setHgrow(topSpace, Priority.ALWAYS);
         var account = new HBox(9, label(username.substring(0, 1).toUpperCase(java.util.Locale.ROOT), "avatar"), label(username, "topbar-user")); account.setAlignment(Pos.CENTER_LEFT);
-        var topbar = new HBox(18, label("Your digital production workspace", "topbar-title"), topSpace, jump, account);
+        topbarTitle = label("Your digital production workspace", "topbar-title");
+        var topbar = new HBox(18, topbarTitle, topSpace, jump, account);
         topbar.setAlignment(Pos.CENTER_LEFT); topbar.getStyleClass().add("topbar"); var workArea = new BorderPane(); workArea.setTop(topbar); var frame = new BorderPane(); frame.setLeft(nav); frame.setCenter(workArea); shell = workArea;
         message = label("", "error"); message.setWrapText(true); message.setPadding(new Insets(8, 28, 12, 28));
         message.managedProperty().bind(message.textProperty().isNotEmpty()); message.visibleProperty().bind(message.managedProperty());
         shell.setBottom(message);
         root.getChildren().setAll(frame);
+        refreshCompanyTitle();
         navigate("Home");
+    }
+
+    void refreshCompanyTitle() {
+        if (backend == null || session == null || topbarTitle == null) return;
+        worker.submit(() -> {
+            try {
+                var settings = backend.settings().get(session);
+                Platform.runLater(() -> {
+                    if (!closing && topbarTitle != null) {
+                        String contact = settings.companyContact().isBlank() ? "" : " · " + settings.companyContact();
+                        topbarTitle.setText(settings.companyName() + contact);
+                    }
+                });
+            } catch (Exception ignored) { }
+        });
     }
 
     void navigate(String name) {
