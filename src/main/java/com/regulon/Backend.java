@@ -106,9 +106,10 @@ public final class Backend {
                 customerRepository, variantRepository);
         boms = new BomService(transactions, authorization, bomRepository,
                 variantRepository, materialRepository);
+        var purchaseRepository = new PurchaseRepository();
         requirements = new MaterialRequirementsService(transactions, authorization,
-                orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository);
-        purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting);
+                orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository, purchaseRepository);
+        purchasing = new PurchaseService(transactions, authorization, purchaseRepository, stockPosting);
         var productionRepository = new ProductionRepository();
         production = new ProductionService(transactions, authorization, productionRepository, orderRepository, bomRepository);
         cutting = new CuttingService(transactions, authorization, new CuttingRepository(),

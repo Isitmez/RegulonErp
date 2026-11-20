@@ -5,11 +5,16 @@ import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.DatabaseConfig;
 import com.regulon.demo.ErpDemo;
 import com.regulon.inventory.domain.MaterialUnit;
+import com.regulon.materials.domain.BomComponentInput;
 import com.regulon.orders.domain.OrderStatus;
+import com.regulon.purchasing.domain.PurchaseStatus;
+import com.regulon.purchasing.domain.ReceiptLineInput;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -126,5 +131,102 @@ class ErpEndToEndWorkflowTest {
         assertEquals(0, afterConsume.remainingQuantity());
         assertEquals("CONSUMED", afterConsume.status());
         assertEquals(6_000, backend.inventory().getLot(s, lot.id()).physicalQuantity());
+    }
+
+    @Test
+    void mrpShortageToPurchaseOrderMultiSupplierSplitNetShortageAndTraceabilityWork() {
+        var config = new DatabaseConfig(tempDir.resolve("mrp-purchasing.db"), 5_000);
+        var backend = Backend.initialize(config);
+        char[] password = "AdminPassword123!".toCharArray();
+        backend.auth().bootstrapAdmin("admin", password);
+        var s = backend.auth().authenticate("admin", password);
+
+        var customer = backend.customers().create(s, "CUST-MRP", "Meridyen Giyim", null, null);
+        var fabricSupplier = backend.suppliers().create(s, "SUP-FAB", "Kumas Tekstil A.S.", null, null);
+        var trimSupplier = backend.suppliers().create(s, "SUP-TRM", "Aksesuar Dugme Ltd.", null, null);
+        var warehouse = backend.warehouses().create(s, "WH-MRP", "Ana Depo");
+
+        var fabric = backend.materials().create(s, "MAT-FAB", "Denim Fabric", MaterialUnit.METER);
+        var button = backend.materials().create(s, "MAT-BTN", "Metal Button", MaterialUnit.PIECE);
+
+        var product = backend.products().create(s, "JKT-01", "Denim Jacket");
+        var variant = backend.products().createVariant(s, product.id(), "JKT-01-L-IND", "L", "INDIGO");
+
+        // 1 jacket requires 2.000 m fabric and 6 pieces (6_000 scaled) of buttons
+        var bom = backend.boms().createVersion(s, variant.id(), "V1", List.of(
+                new BomComponentInput(fabric.id(), 2_000),
+                new BomComponentInput(button.id(), 6_000)));
+
+        // Order 100 jackets -> requires 200.000 m fabric and 600 pcs buttons
+        var order = backend.orders().create(s, "SO-MRP-100", customer.id());
+        var line = backend.orders().addLine(s, order.id(), variant.id(), 100);
+        backend.orders().confirm(s, order.id());
+
+        // Put 50.000 m fabric in stock -> fabric shortage = 150.000 m, button shortage = 600_000 (600 pcs)
+        backend.inventory().receipt(s, "INIT-FAB-REC", fabric.id(), warehouse.id(), "LOT-F1", "R-1", 50_000);
+
+        var selectedBoms = Map.of(line.id(), bom.id());
+        var requirements = backend.requirements().calculate(s, order.id(), selectedBoms, warehouse.id());
+        assertEquals(2, requirements.size());
+
+        // Step 1: Split shortages by creating PO-1 only for Fabric with fabricSupplier
+        var poFabric = backend.requirements().createPurchaseOrder(
+                s, order.id(), selectedBoms, warehouse.id(),
+                "PO-SO-MRP-100-1", fabricSupplier.id(),
+                Map.of(fabric.id(), 150_000L));
+        assertEquals(PurchaseStatus.DRAFT, poFabric.status());
+        assertEquals(1, poFabric.lines().size());
+        assertEquals(fabric.id(), poFabric.lines().getFirst().materialId());
+        assertEquals(150_000L, poFabric.lines().getFirst().quantity());
+
+        // Verify traceability link for PO-1
+        var link1 = backend.purchasing().getMrpLink(s, poFabric.id()).orElseThrow();
+        assertEquals(order.id(), link1.customerOrderId());
+        assertEquals("SO-MRP-100", link1.customerOrderNumber());
+        assertEquals(warehouse.id(), link1.warehouseId());
+        assertEquals("Ana Depo", link1.warehouseName());
+
+        // Open purchase quantities should now report 150_000 for fabric and 0 for button
+        var openAfterPo1 = backend.requirements().openPurchaseQuantities(s, order.id());
+        assertEquals(150_000L, openAfterPo1.getOrDefault(fabric.id(), 0L));
+        assertEquals(0L, openAfterPo1.getOrDefault(button.id(), 0L));
+
+        // Step 2: Automatic net-shortage PO generation for trimSupplier should order ONLY the remaining button shortage (600_000)
+        var poButtons = backend.requirements().createPurchaseOrder(
+                s, order.id(), selectedBoms, warehouse.id(),
+                "PO-SO-MRP-100-2", trimSupplier.id());
+        assertEquals(1, poButtons.lines().size());
+        assertEquals(button.id(), poButtons.lines().getFirst().materialId());
+        assertEquals(600_000L, poButtons.lines().getFirst().quantity());
+
+        // Step 3: Attempting another automatic net-shortage PO when all shortages are covered by active POs must fail
+        assertThrows(RegulonException.class, () -> backend.requirements().createPurchaseOrder(
+                s, order.id(), selectedBoms, warehouse.id(),
+                "PO-SO-MRP-100-3", trimSupplier.id()));
+
+        // Verify both POs are listed for the customer order
+        assertEquals(2, backend.purchasing().listByCustomerOrder(s, order.id()).size());
+        assertTrue(backend.purchasing().listMrpLinks(s).containsKey(poFabric.id()));
+        assertTrue(backend.purchasing().listMrpLinks(s).containsKey(poButtons.id()));
+
+        // Place and partially/fully receive PO-1, verify net coverage & timeline audit events
+        backend.purchasing().placeOrder(s, poFabric.id());
+        backend.purchasing().receive(s, poFabric.id(), "REC-MRP-FAB-1", warehouse.id(),
+                List.of(new ReceiptLineInput(poFabric.lines().getFirst().id(), "LOT-F2", "R-2", 150_000L)));
+
+        // Cancel PO-2 (buttons) and verify that net shortage becomes uncovered again so a replacement PO can be generated
+        backend.purchasing().cancel(s, poButtons.id());
+        var poButtonsReplacement = backend.requirements().createPurchaseOrder(
+                s, order.id(), selectedBoms, warehouse.id(),
+                "PO-SO-MRP-100-2R", trimSupplier.id());
+        assertEquals(1, poButtonsReplacement.lines().size());
+        assertEquals(600_000L, poButtonsReplacement.lines().getFirst().quantity());
+
+        // Customer order timeline should contain MRP_PO_CREATED, MRP_PO_ORDERED, MRP_PO_RECEIVED, MRP_PO_CANCELLED
+        var timeline = backend.fulfillment().timeline(s, order.id(), 100, 0);
+        assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_CREATED".equals(e.event())));
+        assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_ORDERED".equals(e.event())));
+        assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_RECEIVED".equals(e.event())));
+        assertTrue(timeline.stream().anyMatch(e -> "MRP_PO_CANCELLED".equals(e.event())));
     }
 }

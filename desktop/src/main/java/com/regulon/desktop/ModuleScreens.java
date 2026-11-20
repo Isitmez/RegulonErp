@@ -263,14 +263,20 @@ final class ModuleScreens {
     private record BomComponentRow(String variantTitle, String bomVersion, Material material, long quantityPerUnit) {
     }
 
+    private record RequirementCalcResult(
+            List<MaterialRequirement> requirements,
+            Map<Long, Long> openOrdered,
+            int existingPoCount) {
+    }
+
     private void requirements() {
         var content = app.page("Material Requirements",
                 "Select a BOM version for each order line to compare requirements with available stock, or inspect BOM components.");
         app.run(() -> new RequirementData(orders(), warehouses(), materials()), data -> {
             var names = new HashMap<Long, Material>();
             data.materials().forEach(m -> names.put(m.id(), m));
-            var order = picker(data.orders(), CustomerOrder::orderNumber);
-            var warehouse = picker(data.warehouses(), Warehouse::name);
+            var order = picker(data.orders(), o -> "#" + o.id() + " · " + o.orderNumber());
+            var warehouse = picker(data.warehouses(), w -> "#" + w.id() + " · " + w.name());
             var selections = new VBox(10);
             var bomComponentsBox = new VBox(12);
             var result = new VBox(12);
@@ -346,14 +352,36 @@ final class ModuleScreens {
                         var selectedBoms = new HashMap<Long, Long>();
                         bomChoices.forEach((line, combo) -> selectedBoms.put(line, combo.getValue().id()));
                         long selectedWarehouse = warehouse.getValue().id();
-                        app.run(() -> b.requirements().calculate(s, selected.id(), selectedBoms, selectedWarehouse),
-                                rows -> {
-                                    result.getChildren().setAll(panel("Material comparison", table(rows,
+                        app.run(() -> new RequirementCalcResult(
+                                b.requirements().calculate(s, selected.id(), selectedBoms, selectedWarehouse),
+                                b.requirements().openPurchaseQuantities(s, selected.id()),
+                                b.purchasing().listByCustomerOrder(s, selected.id()).size()),
+                                calc -> {
+                                    var rows = calc.requirements();
+                                    var openOrdered = calc.openOrdered();
+                                    var comparisonTable = table(rows,
                                             col("Material", r -> "#" + r.materialId() + " · " + names.get(r.materialId()).name()),
                                             col("Unit", r -> Display.unit(names.get(r.materialId()).unit())),
                                             col("Required", r -> Display.quantity(r.requiredQty())),
                                             col("Available", r -> Display.quantity(r.availableQty())),
-                                            col("Shortage", r -> Display.quantity(r.shortageQty())))));
+                                            col("Shortage", r -> Display.quantity(r.shortageQty())),
+                                            col("Ordered (open PO)", r -> Display.quantity(openOrdered.getOrDefault(r.materialId(), 0L))),
+                                            col("Net to order", r -> {
+                                                long open = openOrdered.getOrDefault(r.materialId(), 0L);
+                                                long net = r.shortageQty() > open ? r.shortageQty() - open : 0L;
+                                                return Display.quantity(net);
+                                            }));
+                                    boolean hasShortage = rows.stream().anyMatch(r -> r.shortageQty() > 0);
+                                    if (hasShortage && app.can(Permission.MANAGE_PURCHASING)) {
+                                        var createPo = action("+ Create purchase order from shortages",
+                                                Permission.MANAGE_PURCHASING,
+                                                () -> createPurchaseFromShortages(selected, selectedWarehouse,
+                                                        selectedBoms, rows, openOrdered, calc.existingPoCount(), names));
+                                        result.getChildren().setAll(
+                                                panel("Material comparison", tools(createPo), comparisonTable));
+                                    } else {
+                                        result.getChildren().setAll(panel("Material comparison", comparisonTable));
+                                    }
                                 });
                     });
                     selections.getChildren().add(calculate);
@@ -366,6 +394,64 @@ final class ModuleScreens {
                 warehouse.getSelectionModel().selectFirst();
             if (!data.orders().isEmpty())
                 order.getSelectionModel().selectFirst();
+        });
+    }
+
+    private void createPurchaseFromShortages(CustomerOrder order, long warehouseId, Map<Long, Long> selectedBoms,
+            List<MaterialRequirement> requirements, Map<Long, Long> openOrdered, int existingPoCount,
+            Map<Long, Material> materials) {
+        var shortageRows = requirements.stream().filter(r -> r.shortageQty() > 0).toList();
+        if (shortageRows.isEmpty()) {
+            app.showNotice("No material shortages exist for this order and warehouse.");
+            return;
+        }
+        boolean anyNetRemaining = shortageRows.stream()
+                .anyMatch(r -> r.shortageQty() > openOrdered.getOrDefault(r.materialId(), 0L));
+        if (!anyNetRemaining) {
+            app.showNotice("All material shortages for this order are already covered by active purchase orders.");
+            return;
+        }
+        app.run(() -> all((limit, offset) -> b.suppliers().list(s, limit, offset)), suppliers -> {
+            if (suppliers.isEmpty()) {
+                app.showNotice("Create a supplier in Master Data before generating a purchase order.");
+                return;
+            }
+            String suggestedNumber = "PO-" + order.orderNumber() + "-" + (existingPoCount + 1);
+            if (suggestedNumber.length() > 64) {
+                suggestedNumber = suggestedNumber.substring(0, 64);
+            }
+            var f = form("Create purchase order from MRP - #" + order.id() + " · " + order.orderNumber())
+                    .text("number", "Purchase order number", suggestedNumber)
+                    .pick("supplier", "Supplier", suppliers, sup -> "#" + sup.id() + " · " + sup.name())
+                    .note("Net shortage quantities (after deducting active MRP purchase orders) are pre-filled. Set a material to 0 to order it from a different supplier.");
+            for (var req : shortageRows) {
+                var mat = materials.get(req.materialId());
+                long open = openOrdered.getOrDefault(req.materialId(), 0L);
+                long net = req.shortageQty() > open ? req.shortageQty() - open : 0L;
+                if (mat.unit() == MaterialUnit.PIECE && net % 1000 != 0) {
+                    net = ((net + 999L) / 1000L) * 1000L;
+                }
+                f.text("m-" + req.materialId(),
+                        "#" + mat.id() + " · " + mat.name() + " (" + Display.unit(mat.unit()) + ")",
+                        Display.quantity(net));
+            }
+            edit(f, data -> {
+                String number = data.text("number");
+                long supplierId = data.choice("supplier", Supplier.class).id();
+                var requested = new LinkedHashMap<Long, Long>();
+                for (var req : shortageRows) {
+                    long qty = data.fixed("m-" + req.materialId());
+                    if (qty > 0) {
+                        requested.put(req.materialId(), qty);
+                    }
+                }
+                if (requested.isEmpty()) {
+                    app.showNotice("Enter a positive quantity for at least one shortage material.");
+                    return;
+                }
+                load(() -> b.requirements().createPurchaseOrder(s, order.id(), selectedBoms, warehouseId, number,
+                        supplierId, requested), () -> app.navigate("Purchasing"));
+            });
         });
     }
 
@@ -395,19 +481,28 @@ final class ModuleScreens {
         });
     }
 
-    private record PurchaseRow(PurchaseOrder order, String supplier) {
+    private record PurchaseRow(PurchaseOrder order, String supplier, MrpPurchaseLink mrpLink) {
     }
 
     private void purchasing() {
-        var content = app.page("Purchasing", "Purchase orders, material lines and warehouse receipts.");
+        var content = app.page("Purchasing", "Purchase orders, MRP source order traceability, material lines and warehouse receipts.");
         app.run(() -> {
             var rows = new ArrayList<PurchaseRow>();
-            for (var order : all((limit, offset) -> b.purchasing().list(s, limit, offset)))
-                rows.add(new PurchaseRow(order, b.suppliers().get(s, order.supplierId()).name()));
+            var links = b.purchasing().listMrpLinks(s);
+            for (var order : all((limit, offset) -> b.purchasing().list(s, limit, offset))) {
+                var sup = b.suppliers().get(s, order.supplierId());
+                rows.add(new PurchaseRow(order, "#" + sup.id() + " · " + sup.name(), links.get(order.id())));
+            }
             return rows;
         }, rows -> {
-            var list = table(rows, col("Purchase order no.", r -> "#" + r.order().id() + " · " + r.order().orderNumber()),
-                    col("Supplier", PurchaseRow::supplier), col("Status", r -> Display.status(r.order().status())),
+            var list = table(rows,
+                    col("Purchase order no.", r -> "#" + r.order().id() + " · " + r.order().orderNumber()),
+                    col("Supplier", PurchaseRow::supplier),
+                    col("Source order (MRP)", r -> r.mrpLink() == null ? "Manual"
+                            : "#" + r.mrpLink().customerOrderId() + " · " + r.mrpLink().customerOrderNumber()),
+                    col("Target warehouse", r -> r.mrpLink() == null ? "—"
+                            : "#" + r.mrpLink().warehouseId() + " · " + r.mrpLink().warehouseName()),
+                    col("Status", r -> Display.status(r.order().status())),
                     col("Line", r -> "" + r.order().lines().size()));
             var detail = new VBox(12);
             list.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
@@ -458,7 +553,7 @@ final class ModuleScreens {
                                             () -> app.navigate("Purchasing"))),
                             selected("Receive goods", Permission.MANAGE_PURCHASING, list,
                                     r -> r.order().status() == PurchaseStatus.ORDERED || r.order().status() == PurchaseStatus.PARTIALLY_RECEIVED,
-                                    r -> receivePurchase(r.order())),
+                                    r -> receivePurchase(r.order(), r.mrpLink())),
                             selected("Cancel", Permission.MANAGE_PURCHASING, list,
                                     r -> r.order().status() == PurchaseStatus.DRAFT || r.order().status() == PurchaseStatus.ORDERED,
                                     r -> load(() -> b.purchasing().cancel(s, r.order().id()),
@@ -489,15 +584,17 @@ final class ModuleScreens {
                         }));
     }
 
-    private void receivePurchase(PurchaseOrder order) {
+    private void receivePurchase(PurchaseOrder order, MrpPurchaseLink mrpLink) {
         app.run(() -> {
             var names = new HashMap<Long, Material>();
             for (var line : order.lines())
                 names.put(line.id(), b.materials().get(s, line.materialId()));
             return new ReceiptOptions(warehouses(), names);
         }, options -> {
+            Warehouse initialWarehouse = mrpLink == null ? null
+                    : options.warehouses().stream().filter(w -> w.id() == mrpLink.warehouseId()).findFirst().orElse(null);
             var f = form("Receive goods - " + order.orderNumber())
-                    .pick("warehouse", "Warehouse", options.warehouses(), Warehouse::name)
+                    .pick("warehouse", "Warehouse", options.warehouses(), initialWarehouse, Warehouse::name)
                     .note("Enter the quantity received for each material. Leave unreceived items at 0.");
             for (var line : order.lines()) {
                 var material = options.materials().get(line.id());

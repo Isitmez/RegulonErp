@@ -94,8 +94,9 @@ public final class ErpDemo {
         var selection=Map.of(mediumLine.id(),mediumBom.id(),largeLine.id(),largeBom.id());
         var requirement=backend.requirements().calculate(admin,order.id(),selection,warehouse.id()).getFirst();
 
-        var purchase=backend.purchasing().create(admin,"DEMO-PO-FABRIC",supplier.id());
-        var purchaseLine=backend.purchasing().addLine(admin,purchase.id(),fabric.id(),780_000);
+        var purchase=backend.requirements().createPurchaseOrder(admin,order.id(),selection,warehouse.id(),
+                "DEMO-PO-FABRIC",supplier.id(),Map.of(fabric.id(),780_000L));
+        var purchaseLine=purchase.lines().getFirst();
         backend.purchasing().placeOrder(admin,purchase.id());
         var firstReceipt=backend.purchasing().receive(admin,purchase.id(),"DEMO-RECEIPT-1",warehouse.id(),
                 List.of(new ReceiptLineInput(purchaseLine.id(),"DEMO-DYE-LOT","ROLL-01",300_000)));

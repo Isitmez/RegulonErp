@@ -1,7 +1,7 @@
 # REGULON ERP — Eksikler, Taslak Noktalar ve İyileştirme Yol Haritası
 
-**Tarih:** 18 Kasım 2026  
-**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V008`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
+**Tarih:** 20 Kasım 2026  
+**Kapsam:** Backend (`src/main/java/com/regulon`), Veritabanı Şeması (`V001`–`V009`), JavaFX Masaüstü Arayüzü (`desktop/src`) ve Proje Dokümantasyonu (`docs/`, `README.md`)
 
 Bu rapor, yeni özellik ve modül geliştirmelerine başlamadan önce projede **yarım kalmış**, **backend'de yazılıp arayüze bağlanmamış**, **taslak/eksik bırakılmış** veya **henüz tasarlanmamış** noktaları öncelik sırasına göre listeler.
 
@@ -132,8 +132,21 @@ Backend servislerinde ve veritabanı katmanında eksiksiz yazılmış, ancak Jav
 
 Dokümantasyonda (`desktop/README.md` satır 76) mevcut sürümün kapsamı dışında bırakıldığı belirtilen, orta ve uzun vadede tasarlanabilecek yeni mimari özellikler:
 
-1. **Malzeme İhtiyacından (MRP) Doğrudan Satın Alma Talebi / Siparişi Üretimi:**
-   - `MaterialRequirementsService.calculate` ile hesaplanan eksik malzeme miktarlarının (`shortageQty`) doğrudan taslak bir Satın Alma Siparişine (`PurchaseOrder`) dönüştürülmesi ve müşteri siparişi ile satın alma siparişi arasında izlenebilir bağ kurulması.
+### 5.1. [Tamamlandı] Malzeme İhtiyacından (MRP) Doğrudan Satın Alma Talebi / Siparişi Üretimi
+- **Konum:** `V009__mrp_purchase_links.sql`, `MigrationRunner.java`, `MrpPurchaseLink.java`, `MaterialRequirementsService.java`, `PurchaseService.java`, `PurchaseRepository.java`, `ModuleScreens.java`, `ErpDemo.java` ve `ErpEndToEndWorkflowTest.java`
+- **Uygulanan Mimari ve İyileştirme Adımları:**
+  1. **Veritabanı İzlenebilirlik Şeması (`V009__mrp_purchase_links.sql`):** Müşteri siparişi (`customer_orders`), hedef depo (`warehouses`) ve üretilen satın alma siparişi (`purchase_orders`) arasında değişmez (immutable trigger korumalı) `mrp_purchase_orders` bağlantı tablosu oluşturuldu. Aynı müşteri siparişinin eksik malzemelerinin birden fazla tedarikçiye ayrı satın alma siparişleri olarak bölünebilmesi desteklendi.
+  2. **Mükerrer Sipariş Koruması ve Kalan Net İhtiyaç Hesabı (`openPurchaseQuantities` & `createPurchaseOrder`):** Bir müşteri siparişi için açılmış aktif (`DRAFT`, `ORDERED`, `PARTIALLY_RECEIVED`) MRP satın alma siparişlerindeki henüz teslim alınmamış miktarlar (`quantity - received_qty`) malzeme bazında hesaplanarak toplam eksikten (`shortageQty`) otomatik düşüldü. Böylece hem aynı eksik için yanlışlıkla mükerrer sipariş açılması engellendi hem de eksik malzemeleri farklı tedarikçilere bölerken kalan net ihtiyaçların otomatik önerilmesi sağlandı.
+  3. **Sipariş Zaman Çizelgesi (Order Timeline) ve İşlem Geçmişi Entegrasyonu:** MRP'den satın alma siparişi üretildiğinde (`CREATED_FROM_MRP` / `MRP_PO_CREATED`), sipariş tedarikçiye geçildiğinde (`MRP_PO_ORDERED`), mal kabulü yapıldığında (`MRP_PO_PARTIALLY_RECEIVED` / `MRP_PO_RECEIVED`) veya iptal edildiğinde (`MRP_PO_CANCELLED`) müşteri siparişinin zaman çizelgesine (`operational_audit`) otomatik izlenebilirlik kayıtları düşüldü.
+  4. **Masaüstü Arayüzü ve Doğrudan `Purchasing` Yönlendirmesi (`ModuleScreens.java`):**
+     - **Material Requirements** ekranındaki karşılaştırma tablosuna `Ordered (open PO)` ve `Net to order` sütunları ile **`+ Create purchase order from shortages`** aksiyon butonu eklendi.
+     - Formda kalan net eksik miktarların otomatik doldurulması ve sipariş oluşturulduğunda alt tablo kalabalığı yaratmadan **doğrudan `Purchasing` ekranına yönlendirme** yapılması sağlandı.
+     - **Purchasing** ekranındaki satın alma siparişleri tablosuna **`Source order (MRP)`** (`#ID · Sipariş No` / `Manual`) ve **`Target warehouse`** (`#ID · Depo Adı`) sütunları eklendi; mal kabul (`Receive goods`) formunda MRP hedef deposunun otomatik seçili gelmesi sağlandı.
+
+---
+
+### 5.2. – 5.5. Sıradaki Büyük ERP Yetenekleri
+
 2. **Çok Bilgisayarlı Eşzamanlı Çalışma (İstemci-Sunucu / REST API / PostgreSQL):**
    - Mevcut yerel SQLite mimarisinin, yerel ağda (LAN) birden fazla kullanıcının aynı anda bağlanabileceği bir sunucu (HTTP/REST API + merkezi veritabanı) yapısına taşınması.
 3. **Satış Fiyatlandırması, Faturalama ve Cari Hesap (Muhasebe) Modülü:**
