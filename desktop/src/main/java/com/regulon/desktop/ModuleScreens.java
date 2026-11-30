@@ -33,7 +33,6 @@ final class ModuleScreens {
     private final RegulonDesktop app;
     private final Backend b;
     private final Session s;
-    private final Map<String, Long> productionSelections = new HashMap<>();
     ModuleScreens(RegulonDesktop app) { this.app = app; b = app.backend(); s = app.session(); }
     static String key(String name) {
         return switch (name) {
@@ -47,7 +46,7 @@ final class ModuleScreens {
         switch (name) {
             case "Material Requirements" -> new RequirementsScreens(app).show(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> new CuttingScreens(app).show();
             case "Sewing" -> new SewingScreens(app).show(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> new CostingScreens(app).show();
-            case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
+            case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> new ReportsScreens(app).show(); case "Master Data" -> definitions(); case "Administration" -> management();
             default -> throw new IllegalArgumentException("Unknown module");
         }
     }
@@ -92,17 +91,6 @@ final class ModuleScreens {
     private <T> ComboBox<T> picker(List<T> values, Function<T, String> display) {
         var combo = new ComboBox<T>(FXCollections.observableArrayList(values)); combo.setConverter(converter(display)); combo.setPromptText("Select…"); combo.setMaxWidth(Double.MAX_VALUE); return combo;
     }
-    private void productionScope(String title, String description, BiConsumer<VBox, ProductionOrder> draw) {
-        var content = app.page(title, description); var body = new VBox(16);
-        app.run(this::productions, rows -> {
-            var select = picker(rows, ModuleScreens::productionTitle); select.setId("module-production");
-            content.getChildren().addAll(select, body);
-            select.valueProperty().addListener((obs, old, value) -> { body.getChildren().clear(); if (value != null) { productionSelections.put(title, value.id()); draw.accept(body, value); } });
-            if (!rows.isEmpty()) select.getSelectionModel().select(rows.stream().filter(p -> p.id() == productionSelections.getOrDefault(title, -1L)).findFirst().orElse(rows.getFirst()));
-            else body.getChildren().add(note("No production orders yet. Create one in Production Planning."));
-        });
-    }
-
     void createOrder() {
         app.run(() -> Map.entry(all((limit, offset) -> b.customers().list(s, limit, offset)), b.numbering().next(s, DocumentType.ORDER)), loaded -> {
             var customers = loaded.getKey();
@@ -185,16 +173,6 @@ final class ModuleScreens {
                 .text("quantity", "Planned (units)", "1").date("start", "Start", LocalDate.now()).date("end", "End", LocalDate.now().plusDays(7)), data -> {
             var source = data.choice("source", PlanChoice.class); String number = data.text("number"); long quantity = data.whole("quantity"); var start = data.date("start"); var end = data.date("end");
             load(() -> b.production().create(s, number, source.line().id(), source.bom().id(), quantity, start, end), () -> app.navigate("Production Planning"));
-        }));
-    }
-
-    private void reports() {
-        productionScope("Reports", "Production stages, material traceability and lot/roll consumption.", (body, production) -> app.run(() -> b.reports().productionOverview(s, production.id()), overview -> {
-            var metrics = new HBox(12, metric("Planned", overview.plannedQuantity()), metric("Quality approved", overview.qualityAccepted()), metric("Shipped", overview.shippedQuantity()));
-            metrics.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS)); body.getChildren().setAll(metrics,
-                    panel("Pending work", label("Awaiting cutting: " + overview.cuttingPending() + " - Awaiting sewing: " + overview.sewingPending() + " - Awaiting quality: " + overview.qualityPending(), "muted")));
-            app.run(() -> all((limit, offset) -> b.reports().fabricTrace(s, production.id(), limit, offset)), rows -> body.getChildren().add(panel("Lot / roll traceability", table(rows,
-                    col("Material", r -> r.materialCode()), col("Lot", r -> r.lotCode()), col("Roll", r -> r.rollCode()), col("Gross consumption", r -> Display.quantity(r.grossQuantity())), col("Waste", r -> Display.quantity(r.wasteQuantity())), col("Net usage", r -> Display.quantity(r.usefulQuantity()))))));
         }));
     }
 
