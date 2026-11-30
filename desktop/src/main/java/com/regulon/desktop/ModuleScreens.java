@@ -45,7 +45,7 @@ final class ModuleScreens {
     }
     void show(String name) {
         switch (name) {
-            case "Material Requirements" -> requirements(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> new CuttingScreens(app).show();
+            case "Material Requirements" -> new RequirementsScreens(app).show(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> new CuttingScreens(app).show();
             case "Sewing" -> new SewingScreens(app).show(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> new CostingScreens(app).show();
             case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
             default -> throw new IllegalArgumentException("Unknown module");
@@ -145,65 +145,6 @@ final class ModuleScreens {
         for (var control : List.of(grid, add, update, confirm)) { control.setVisible(draft && app.can(Permission.MANAGE_ORDERS)); control.setManaged(control.isVisible()); }
         cancel.setVisible((draft || order.status() == OrderStatus.CONFIRMED) && app.can(Permission.MANAGE_ORDERS)); cancel.setManaged(cancel.isVisible());
         return tools(grid, add, update, confirm, plan, ship, cancel);
-    }
-
-    private record RequirementData(List<CustomerOrder> orders, List<Warehouse> warehouses, List<Material> materials) { }
-    private record RequirementLine(OrderLine line, String title, List<BomVersion> versions) { }
-    private void requirements() {
-        var content = app.page("Material Requirements", "Select a BOM version for each order line to compare requirements with available stock.");
-        app.run(() -> new RequirementData(orders(), warehouses(), materials()), data -> {
-            var order = picker(data.orders(), CustomerOrder::orderNumber); var warehouse = picker(data.warehouses(), Warehouse::name);
-            var selections = new VBox(10); var result = new VBox(12);
-            content.getChildren().addAll(new HBox(12, label("Order", "field-label"), order, label("Warehouse", "field-label"), warehouse), selections, result);
-            var bomChoices = new LinkedHashMap<Long, ComboBox<BomVersion>>();
-            order.valueProperty().addListener((obs, old, selected) -> {
-                selections.getChildren().clear(); result.getChildren().clear(); bomChoices.clear(); if (selected == null) return;
-                app.run(() -> {
-                    var values = new ArrayList<RequirementLine>();
-                    for (var line : b.orders().lines(s, selected.id())) {
-                        var variant = b.products().getVariant(s, line.variantId());
-                        values.add(new RequirementLine(line, b.products().get(s, variant.productId()).name() + " · " + variant.color() + " / " + variant.size(), all((limit, offset) -> b.boms().list(s, line.variantId(), limit, offset))));
-                    }
-                    return values;
-                }, choices -> {
-                    choices.forEach(choice -> {
-                        var line = choice.line(); var versions = choice.versions();
-                        var combo = picker(versions, BomVersion::version); bomChoices.put(line.id(), combo);
-                        selections.getChildren().add(new HBox(12, label(choice.title() + " · " + line.quantity() + " units", "muted"), combo));
-                        if (!versions.isEmpty()) combo.getSelectionModel().selectLast();
-                    });
-                    var calculate = button("Calculate requirements", "primary", () -> {
-                        if (warehouse.getValue() == null || bomChoices.isEmpty() || bomChoices.values().stream().anyMatch(c -> c.getValue() == null)) { app.showNotice("Select a warehouse and a BOM for each line."); return; }
-                        var selectedBoms = new HashMap<Long, Long>(); bomChoices.forEach((line, combo) -> selectedBoms.put(line, combo.getValue().id()));
-                        long selectedWarehouse = warehouse.getValue().id();
-                        app.run(() -> b.requirements().calculate(s, selected.id(), selectedBoms, selectedWarehouse), rows -> {
-                            var names = new HashMap<Long, Material>(); data.materials().forEach(m -> names.put(m.id(), m));
-                            result.getChildren().setAll(panel("Material comparison", table(rows,
-                                    col("Material", r -> names.get(r.materialId()).name()), col("Unit", r -> Display.unit(names.get(r.materialId()).unit())),
-                                    col("Required", r -> Display.quantity(r.requiredQty())), col("Available", r -> Display.quantity(r.availableQty())), col("Shortage", r -> Display.quantity(r.shortageQty())))));
-                        });
-                    });
-                    selections.getChildren().add(calculate);
-                    if (choices.isEmpty()) selections.getChildren().add(note("No product lines have been added to this order."));
-                });
-            });
-            content.getChildren().add(action("+ New BOM version", Permission.MANAGE_BOM, this::createBom));
-            if (!data.warehouses().isEmpty()) warehouse.getSelectionModel().selectFirst();
-            if (!data.orders().isEmpty()) order.getSelectionModel().selectFirst();
-        });
-    }
-    private record BomData(List<VariantChoice> variants, List<Material> materials) { }
-    private void createBom() {
-        app.run(() -> new BomData(variants(), materials()), choices -> {
-            var f = form("New BOM version").pick("variant", "Product / variant", choices.variants(), VariantChoice::title)
-                    .text("version", "Version", "").note("Enter the quantity required per product unit. Leave unused materials at 0.");
-            choices.materials().forEach(m -> f.text("m-" + m.id(), m.name() + " (" + Display.unit(m.unit()) + ")", "0"));
-            edit(f, data -> {
-                long variant = data.choice("variant", VariantChoice.class).variant().id(); String version = data.text("version"); var input = new ArrayList<BomComponentInput>();
-                for (var material : choices.materials()) { long quantity = data.fixed("m-" + material.id()); if (quantity > 0) input.add(new BomComponentInput(material.id(), quantity)); }
-                load(() -> b.boms().createVersion(s, variant, version, input), () -> app.navigate("Material Requirements"));
-            });
-        });
     }
 
     void receiveStock(Warehouse warehouse) {

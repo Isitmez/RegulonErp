@@ -165,6 +165,9 @@ final class FloorKit {
         return pane;
     }
 
+    /** A column that keeps exactly this width as its minimum and preferred width. */
+    static <T> TableColumn<T, String> fixed(TableColumn<T, String> column, double width) { column.setMinWidth(width); column.setPrefWidth(width); return column; }
+
     /** A column with a preferred width (long codes such as demo order numbers). */
     static <T> TableColumn<T, String> wide(TableColumn<T, String> column, double width) { column.setPrefWidth(width); return column; }
 
