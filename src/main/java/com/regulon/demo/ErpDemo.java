@@ -143,7 +143,8 @@ public final class ErpDemo {
         }
         var posted=backend.shipments().post(admin,"DEMO-SHIP-POST",shipment.id());
 
-        TextileCatalogSeed.seed(backend,admin,product.id(),fabric.id());
+        var catalog=TextileCatalogSeed.seed(backend,admin,product.id(),fabric.id());
+        CommercialSeed.seed(backend,admin,catalog,product.id(),fabric.id(),customer.id(),supplier.id(),warehouse.id());
 
         var mediumQuality=backend.quality().summary(admin,mediumProduction.id());
         var largeQuality=backend.quality().summary(admin,largeProduction.id());
