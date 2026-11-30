@@ -5,6 +5,8 @@ import com.regulon.materials.domain.BomComponentInput;
 import com.regulon.production.domain.ProductionHistory;
 import com.regulon.production.domain.ProductionMaterial;
 import com.regulon.production.domain.ProductionOrder;
+import com.regulon.production.domain.BoardItem;
+import com.regulon.production.domain.CapacitySettings;
 import com.regulon.production.domain.ProductionStatus;
 import com.regulon.production.domain.ProductionWip;
 import java.sql.Connection;
@@ -38,6 +40,67 @@ public final class ProductionRepository {
 
     public List<ProductionOrder> list(Connection c, int limit, int offset) throws SQLException {
         return Sql.list(c, "SELECT * FROM production_orders ORDER BY id LIMIT ? OFFSET ?", ProductionRepository::map, limit, offset);
+    }
+
+    // ------------------------------------------------------------------ planning
+
+    public record PlanningLine(long lineId, long variantId, long productId, String sku, long quantity, long planned) { }
+
+    public List<PlanningLine> planningLines(Connection c, long orderId) throws SQLException {
+        return Sql.list(c, """
+                SELECT l.id, l.variant_id, v.product_id, v.sku, l.quantity,
+                       coalesce((SELECT sum(p.quantity) FROM production_orders p WHERE p.order_line_id=l.id AND p.status<>'CANCELLED'), 0)
+                FROM order_lines l JOIN product_variants v ON v.id=l.variant_id WHERE l.order_id=? ORDER BY v.product_id, l.id""",
+                r -> new PlanningLine(r.getLong(1), r.getLong(2), r.getLong(3), r.getString(4), r.getLong(5), r.getLong(6)), orderId);
+    }
+
+    public record LatestBom(long id, String version) { }
+
+    /** The newest non-empty BOM version of a variant. */
+    public Optional<LatestBom> latestBom(Connection c, long variantId) throws SQLException {
+        return Sql.one(c, """
+                SELECT b.id, b.version FROM bom_versions b WHERE b.variant_id=? AND EXISTS(SELECT 1 FROM bom_components x WHERE x.bom_version_id=b.id)
+                ORDER BY b.id DESC LIMIT 1""", r -> new LatestBom(r.getLong(1), r.getString(2)), variantId);
+    }
+
+    public Optional<Long> productOfLine(Connection c, long lineId) throws SQLException {
+        return Sql.one(c, "SELECT v.product_id FROM order_lines l JOIN product_variants v ON v.id=l.variant_id WHERE l.id=?", r -> r.getLong(1), lineId);
+    }
+
+    /** Total SAM of the product's sewing operations, empty without operations. */
+    public Optional<Long> routingSam(Connection c, long productId) throws SQLException {
+        return Sql.number(c, "SELECT COUNT(*) FROM product_operations WHERE product_id=?", productId) == 0 ? Optional.empty()
+                : Optional.of(Sql.number(c, "SELECT SUM(sam_milli) FROM product_operations WHERE product_id=?", productId));
+    }
+
+    public int efficiencyBp(Connection c) throws SQLException {
+        return Sql.one(c, "SELECT efficiency_bp FROM costing_settings WHERE id=1", r -> r.getInt(1)).orElse(10_000);
+    }
+
+    public CapacitySettings capacity(Connection c) throws SQLException {
+        return Sql.one(c, "SELECT operators, minutes_per_day, workdays_per_week FROM production_settings WHERE id=1",
+                r -> new CapacitySettings(r.getInt(1), r.getInt(2), r.getInt(3))).orElse(new CapacitySettings(12, 540, 6));
+    }
+
+    public void saveCapacity(Connection c, CapacitySettings s) throws SQLException {
+        Sql.update(c, """
+                INSERT INTO production_settings(id, operators, minutes_per_day, workdays_per_week) VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET operators=excluded.operators, minutes_per_day=excluded.minutes_per_day, workdays_per_week=excluded.workdays_per_week""",
+                s.operators(), s.minutesPerDay(), s.workdaysPerWeek());
+    }
+
+    /** Open (not cancelled) production orders with order, customer, product and due date, in planned-start order. */
+    public List<BoardItem> board(Connection c) throws SQLException {
+        return Sql.list(c, """
+                SELECT p.*, o.id AS order_id, o.order_number, cu.name AS customer, v.product_id, pr.code AS product_code, pr.name AS product_name,
+                       v.sku, v.size, v.color, s.due_date
+                FROM production_orders p JOIN order_lines l ON l.id=p.order_line_id JOIN customer_orders o ON o.id=l.order_id
+                JOIN customers cu ON cu.id=o.customer_id JOIN product_variants v ON v.id=l.variant_id JOIN products pr ON pr.id=v.product_id
+                LEFT JOIN order_schedule s ON s.order_id=o.id
+                WHERE p.status<>'CANCELLED' ORDER BY p.planned_start, p.id LIMIT 500""",
+                r -> new BoardItem(map(r), r.getLong("order_id"), r.getString("order_number"), r.getString("customer"), r.getLong("product_id"),
+                        r.getString("product_code"), r.getString("product_name"), r.getString("sku"), r.getString("size"), r.getString("color"),
+                        r.getString("due_date") == null ? null : LocalDate.parse(r.getString("due_date"))));
     }
 
     public long plannedForLine(Connection c, long line) throws SQLException {

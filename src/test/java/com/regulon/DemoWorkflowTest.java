@@ -112,6 +112,10 @@ class DemoWorkflowTest {
             var summary = backend.pricing().commercialSummary(admin, today.withDayOfMonth(1), today);
             assertTrue(summary.revenueBaseMinor() > 0 && summary.marginBp() > 0 && summary.draftValueBaseMinor() > 0);
             assertTrue(summary.topProducts().size() >= 2, "tees and sweatshirts were sold");
+            var board = backend.production().board(admin);
+            assertTrue(board.size() >= 12, "two demo productions plus the planned Nordwear and sweatshirt orders");
+            assertTrue(board.stream().anyMatch(b -> b.production().status() == com.regulon.production.domain.ProductionStatus.PLANNED));
+            assertTrue(board.stream().anyMatch(b -> b.dueDate() != null));
         } finally { backend.auth().logout(admin); }
     }
 }
