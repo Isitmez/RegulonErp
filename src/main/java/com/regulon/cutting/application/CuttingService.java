@@ -88,7 +88,8 @@ public final class CuttingService {
             var reservation = posting.reserve(c, actor, "CUT_ALLOC:" + cuttingId + ":" + lotId,
                     "CUTTING:" + cuttingId, lotId, quantity);
             long allocation = cutting.allocate(c, cuttingId, lotId, reservation.id(), quantity);
-            ActivityRepository.record(c,actor,"Cutting","MATERIAL_ALLOCATED",batch.cuttingNumber(),"Allocation #"+allocation+"; lot #"+lotId+"; quantity (thousandths) "+quantity);
+            ActivityRepository.record(c,actor,"Cutting","MATERIAL_ALLOCATED",batch.cuttingNumber(),stock.materialCode(c,lot.materialId()).orElse("Material")+" · "
+                    +lot.lotCode()+(lot.rollCode().isEmpty()?"":" / "+lot.rollCode())+" · "+StockQuantities.describe(quantity,stock.materialUnit(c,lot.materialId()).orElseThrow(() -> missing("Material"))));
             return cutting.allocations(c, cuttingId).stream().filter(a -> a.id() == allocation).findFirst().orElseThrow();
         });
     }

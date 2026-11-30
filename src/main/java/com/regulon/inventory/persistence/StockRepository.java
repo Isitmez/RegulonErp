@@ -34,6 +34,14 @@ public final class StockRepository {
                 JOIN customer_orders o ON o.id=l.order_id WHERE p.id=?""", r -> r.getLong(1), productionId);
     }
 
+    public Optional<String> warehouseCode(Connection c, long warehouseId) throws SQLException {
+        return Sql.one(c, "SELECT code FROM warehouses WHERE id=?", r -> r.getString(1), warehouseId);
+    }
+
+    public Optional<String> materialCode(Connection c, long materialId) throws SQLException {
+        return Sql.one(c, "SELECT code FROM materials WHERE id=?", r -> r.getString(1), materialId);
+    }
+
     public boolean warehouseExists(Connection c, long warehouseId) throws SQLException {
         return Sql.exists(c, "SELECT 1 FROM warehouses WHERE id=?", warehouseId);
     }

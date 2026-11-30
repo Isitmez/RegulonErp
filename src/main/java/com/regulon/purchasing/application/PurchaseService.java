@@ -234,7 +234,7 @@ public final class PurchaseService {
             long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);var order=order(c,orderId);draft(order);
             materialQuantity(c,materialId,quantity);
             long line=purchases.insertLine(c,orderId,materialId,quantity);prices.savePurchasePrice(c,line,unitPriceMinor);
-            record(c,actor,"Purchasing","LINE_ADDED","Purchase #"+orderId,"Line #"+line+"; quantity (thousandths) "+quantity+"; unit price (minor) "+unitPriceMinor);
+            record(c,actor,"Purchasing","LINE_ADDED",order.orderNumber(),lineText(c,materialId,quantity)+" at "+java.math.BigDecimal.valueOf(unitPriceMinor,2).toPlainString()+" per unit");
             return line(order(c,orderId),line);
         });
     }
@@ -264,12 +264,18 @@ public final class PurchaseService {
         });
     }
 
+    /** "FLEECE-300 · 300 m" for the activity history. */
+    private String lineText(Connection c,long materialId,long quantity) throws SQLException {
+        var material=planning.material(c,materialId).orElseThrow();
+        return material.code()+" · "+com.regulon.inventory.domain.StockQuantities.describe(quantity,material.unit());
+    }
+
     public PurchaseOrderLine addLine(Session session,long orderId,long materialId,long quantity) {
         id(orderId);id(materialId);PurchaseValidation.quantity(quantity);
         return transactions.inTransaction(c->{
-            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);draft(order(c,orderId));
+            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);var order=order(c,orderId);draft(order);
             materialQuantity(c,materialId,quantity);
-            long line=purchases.insertLine(c,orderId,materialId,quantity);record(c,actor,"Purchasing","LINE_ADDED","Purchase #"+orderId,"Line #"+line+"; quantity (thousandths) "+quantity);return line(order(c,orderId),line);
+            long line=purchases.insertLine(c,orderId,materialId,quantity);record(c,actor,"Purchasing","LINE_ADDED",order.orderNumber(),lineText(c,materialId,quantity));return line(order(c,orderId),line);
         });
     }
 
@@ -278,7 +284,10 @@ public final class PurchaseService {
         return transactions.inTransaction(c->{
             long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);PurchaseOrder order=order(c,orderId);draft(order);
             PurchaseOrderLine line=line(order,lineId);materialQuantity(c,line.materialId(),quantity);
-            purchases.updateLine(c,lineId,quantity);record(c,actor,"Purchasing","LINE_UPDATED",order.orderNumber(),"Line #"+lineId+"; quantity (thousandths) "+line.quantity()+" -> "+quantity);return line(order(c,orderId),lineId);
+            purchases.updateLine(c,lineId,quantity);
+            var material=planning.material(c,line.materialId()).orElseThrow();
+            record(c,actor,"Purchasing","LINE_UPDATED",order.orderNumber(),material.code()+" · "+com.regulon.inventory.domain.StockQuantities.describe(line.quantity(),material.unit())
+                    +" → "+com.regulon.inventory.domain.StockQuantities.describe(quantity,material.unit()));return line(order(c,orderId),lineId);
         });
     }
 
