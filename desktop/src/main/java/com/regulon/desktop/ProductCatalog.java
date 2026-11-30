@@ -86,6 +86,8 @@ final class ProductCatalog {
     private final ProductCardTabs cards;
     private Long reopenId;
     private int selectedTab;
+    /** Makes the next products page open this product on its Recipe tab (navigate to Products afterwards). */
+    void openRecipe(long productId) { reopenId = productId; selectedTab = 3; }
     /** Reloads the products page and re-selects the given product, keeping the open card tab. */
     private void reopen(long productId) { reopenId = productId; show(); }
     private void permitted(javafx.scene.Node node) { node.setVisible(app.can(Permission.MANAGE_PRODUCTS)); node.setManaged(node.isVisible()); }

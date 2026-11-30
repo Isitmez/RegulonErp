@@ -28,8 +28,9 @@ final class InventoryScreens {
         var levels = button("Minimums", "secondary", () -> app.run(() -> app.backend().stockControl().overview(app.session()),
                 overview -> new MinimumsDialog(app).open(overview, this::reload))); levels.setId("stock-minimums");
         var count = button("Start count", "primary", this::startCount); count.setId("stock-count");
-        visible(app.can(Permission.MANAGE_INVENTORY), levels, count);
-        app.headerActions(content, levels, count);
+        var receive = button("+ Receive material", "secondary", this::receive); receive.setId("stock-receive");
+        visible(app.can(Permission.MANAGE_INVENTORY), levels, count, receive);
+        app.headerActions(content, receive, levels, count);
         app.run(() -> new Data(app.backend().stockControl().overview(app.session()), app.backend().stockControl().counts(app.session())), data -> render(content, data));
     }
 
@@ -132,6 +133,26 @@ final class InventoryScreens {
         table.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && !open.isDisabled()) open.fire(); });
         if (!counts.isEmpty()) table.getSelectionModel().selectFirst();
         return panel("Stock counts · " + counts.size(), new FlowPane(8, 8, open, cancel), table);
+    }
+
+    /** Manual receipt of material into a warehouse lot (purchases normally arrive through Purchasing). */
+    private void receive() {
+        app.run(() -> Map.entry(all((l, o) -> app.backend().warehouses().list(app.session(), l, o)), all((l, o) -> app.backend().materials().list(app.session(), l, o))), data -> {
+            if (data.getKey().isEmpty() || data.getValue().isEmpty()) { app.showNotice("Create a warehouse and a material first (Master Data)."); return; }
+            var materials = new ArrayList<>(data.getValue()); materials.sort(Comparator.comparing(com.regulon.inventory.domain.Material::code));
+            new EntryForm(app.window(), "Receive material").pick("warehouse", "Warehouse", data.getKey(), w -> w.code() + " · " + w.name())
+                    .pick("material", "Material", materials, m -> m.code() + " · " + m.name() + " (" + unit(m.unit()) + ")")
+                    .text("lot", "Lot code", "").text("roll", "Roll code (optional)", "").text("quantity", "Quantity", "")
+                    .note("For goods without a purchase order, e.g. opening stock or customer-supplied fabric. Purchases are received under Purchasing.")
+                    .show().ifPresent(v -> {
+                        try {
+                            long warehouse = v.choice("warehouse", Warehouse.class).id(), material = v.choice("material", com.regulon.inventory.domain.Material.class).id(), quantity = v.fixed("quantity");
+                            String lot = v.text("lot"), roll = v.text("roll");
+                            app.run(() -> app.backend().inventory().receipt(app.session(), UUID.randomUUID().toString(), material, warehouse, lot, roll, quantity),
+                                    received -> { app.showNotice("Received into lot " + received.lotCode() + (received.rollCode().isEmpty() ? "" : " / " + received.rollCode()) + "."); reload(); });
+                        } catch (RuntimeException invalid) { app.showNotice("Enter a lot code and a quantity with at most three decimals."); }
+                    });
+        });
     }
 
     private void startCount() {
