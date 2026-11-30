@@ -498,6 +498,7 @@ public final class RegulonDesktop extends Application {
             var materials = table(detail.traces(), col("Material", t -> t.materialCode()), col("Unit", t -> Display.unit(detail.units().get(t.materialId()))), col("Lot / roll", t -> t.lotCode() + " / " + t.rollCode()), col("Gross", t -> Display.quantity(t.grossQuantity())), col("Waste", t -> Display.quantity(t.wasteQuantity())));
             var quality = table(detail.productions(), col("Production", p -> p.order().productionNumber()), col("Inspected", p -> Display.number(p.overview().qualityInspected())), col("Accepted", p -> Display.number(p.overview().qualityAccepted())), col("Rejected", p -> Display.number(p.overview().qualityRejected())), col("Pending", p -> Display.number(p.overview().qualityPending())));
             var tabs = new TabPane(tab("Overview", new VBox(14, modules.orderActions(detail.row().order(), lines), panel("Order lines", lines))),
+                    tab("Pricing & margin", new CommercialScreens(this).orderPricing(id)),
                     tab("Material", panel("Recorded material consumption", materials)), tab("Production", production), tab("Quality", quality), tab("Costing", costPane),
                     tab("Shipments", panel("Shipment register", shipments, note("Posting a shipment does not confirm delivery to the recipient. Drafts are excluded from shipped quantities."))),
                     tab("History", history));

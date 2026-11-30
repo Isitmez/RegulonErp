@@ -17,7 +17,7 @@ import static com.regulon.desktop.DesktopQueries.all;
 import static com.regulon.desktop.RegulonDesktop.*;
 import static com.regulon.desktop.TextileForms.Option;
 
-/** Tabbed textile product card: overview, variants, measurement chart and per-size recipe. */
+/** Tabbed textile product card: overview, variants, measurement chart, per-size recipe and pricing. */
 final class ProductCardTabs {
     /** Everything the card shows for one product, loaded in one background call. */
     record CardData(Optional<ProductSpec> spec, List<ProductVariant> variants, List<MeasurementRow> chart,
@@ -61,7 +61,8 @@ final class ProductCardTabs {
     /** Builds the tab pane; {@code identity} is the existing photo/name block, {@code reload} re-opens this product. */
     TabPane build(Product product, Node identity, CardData data, Runnable reload) {
         var tabs = new TabPane(tab("Overview", overview(product, identity, data, reload)), tab("Variants", variants(product, data, reload)),
-                tab("Measurements", measurements(product, data, reload)), tab("Recipe", recipe(product, data, reload)));
+                tab("Measurements", measurements(product, data, reload)), tab("Recipe", recipe(product, data, reload)),
+                tab("Pricing", new CommercialScreens(app).pricingTab(product, data.materials(), reload)));
         tabs.getStyleClass().add("product-card-tabs");
         return tabs;
     }

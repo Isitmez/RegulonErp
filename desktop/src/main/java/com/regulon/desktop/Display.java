@@ -63,7 +63,8 @@ final class Display {
             case AUTHENTICATION -> "Invalid credentials or expired session. Sign in again.";
             case AUTHORIZATION -> "You do not have permission for this action.";
             case INVALID_INPUT -> "Check fields, quantities and selections. New passwords must contain 12-128 characters.";
-            case BUSINESS_RULE -> "This record cannot be processed. Check its status, remaining quantity and prerequisites.";
+            case BUSINESS_RULE -> known.getMessage() == null || known.getMessage().isBlank()
+                    ? "This record cannot be processed. Check its status, remaining quantity and prerequisites." : known.getMessage();
             case NOT_FOUND -> "Record not found. Refresh the list.";
             case DUPLICATE_OPERATION -> "This record or operation already exists.";
             case DATABASE -> "Cannot access data. Wait for other operations to finish and retry.";
@@ -129,5 +130,55 @@ final class Display {
         long result = new BigDecimal(value.replace(',', '.')).movePointRight(3).longValueExact();
         if (result <= 0) throw new IllegalArgumentException("Quantities must be greater than zero.");
         return result;
+    }
+
+    // ------------------------------------------------------------------ commercial helpers
+
+    /** "$5.90", "€6.90", "₺549.90"; other currencies as "12.50 CHF". */
+    static String money(long minor, String currency) {
+        var format = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-US"));
+        format.setMinimumFractionDigits(2); format.setMaximumFractionDigits(2);
+        String amount = format.format(BigDecimal.valueOf(minor, 2));
+        String symbol = currency == null ? null : switch (currency) { case "TRY" -> "₺"; case "USD" -> "$"; case "EUR" -> "€"; case "GBP" -> "£"; default -> null; };
+        return symbol == null ? amount + (currency == null ? "" : " " + currency) : (minor < 0 ? "-" + symbol + amount.substring(1) : symbol + amount);
+    }
+
+    static String lira(Long minor) { return minor == null ? "—" : money(minor, "TRY"); }
+
+    /** Exchange rate micros with four decimals: 42475000 -> "42.4750". */
+    static String rate(Long micros) { return micros == null ? "—" : BigDecimal.valueOf(micros, 6).setScale(4, java.math.RoundingMode.HALF_UP).toPlainString(); }
+
+    /** Basis points as a percentage with one decimal: 3620 -> "36.2%". */
+    static String margin(Integer bp) { return bp == null ? "—" : BigDecimal.valueOf(bp, 2).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString() + "%"; }
+
+    /** Basis points as editable percentage text: 1250 -> "12.5", blank for null. */
+    static String percentText(Integer bp) { return bp == null ? "" : BigDecimal.valueOf(bp, 2).stripTrailingZeros().toPlainString(); }
+
+    /** Minor units as editable text: 590 -> "5.90". */
+    static String amountText(Long minor) { return minor == null ? "" : BigDecimal.valueOf(minor, 2).toPlainString(); }
+
+    /** Parses an amount with up to two decimals ("5,90") into minor units; blank means not set. */
+    static Long minor(String text) {
+        String value = text == null ? "" : text.strip();
+        if (value.isEmpty()) return null;
+        if (!value.matches("[0-9]{1,13}([.,][0-9]{1,2})?")) throw new IllegalArgumentException("Enter an amount with at most two decimals and no thousands separators.");
+        return new BigDecimal(value.replace(',', '.')).movePointRight(2).longValueExact();
+    }
+
+    /** Parses an exchange rate with up to six decimals into micros. */
+    static long micros(String text) {
+        String value = text == null ? "" : text.strip();
+        if (!value.matches("[0-9]{1,6}([.,][0-9]{1,6})?")) throw new IllegalArgumentException("Enter the rate as TRY per unit, e.g. 42.4750.");
+        long result = new BigDecimal(value.replace(',', '.')).movePointRight(6).longValueExact();
+        if (result <= 0) throw new IllegalArgumentException("The rate must be greater than zero.");
+        return result;
+    }
+
+    /** Parses a percentage with up to two decimals into basis points; blank means not set. */
+    static Integer basisPoints(String text, boolean allowNegative) {
+        String value = text == null ? "" : text.strip().replace("%", "");
+        if (value.isEmpty()) return null;
+        if (!value.matches((allowNegative ? "-?" : "") + "[0-9]{1,4}([.,][0-9]{1,2})?")) throw new IllegalArgumentException("Enter a percentage such as 12.5.");
+        return new BigDecimal(value.replace(',', '.')).movePointRight(2).intValueExact();
     }
 }

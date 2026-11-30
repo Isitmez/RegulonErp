@@ -31,7 +31,9 @@ final class ProductCatalog {
         var create = button("+ New product", "primary", () -> editor(null)); create.setId("new-product"); permitted(create);
         var count = label("Loading products...", "catalog-count");
         var space = new Region(); HBox.setHgrow(space, Priority.ALWAYS);
-        var toolbar = new HBox(12, count, space, create); toolbar.setAlignment(Pos.CENTER_LEFT); toolbar.getStyleClass().add("catalog-summary");
+        var bulk = button("Bulk pricing", "secondary", () -> new CommercialScreens(app).bulkPricing(this::show)); bulk.setId("bulk-pricing");
+        bulk.setVisible(app.can(Permission.MANAGE_COSTING)); bulk.setManaged(bulk.isVisible());
+        var toolbar = new HBox(12, count, space, bulk, create); toolbar.setAlignment(Pos.CENTER_LEFT); toolbar.getStyleClass().add("catalog-summary");
         var body = new HBox(24); body.getStyleClass().add("catalog-workspace"); page.getChildren().addAll(toolbar, body);
         app.run(() -> new Listing(all((l, o) -> app.backend().products().list(app.session(), l, o)), app.backend().products().specs(app.session())), listing -> {
             var products = listing.products(); var specs = listing.specs();

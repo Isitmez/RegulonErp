@@ -1,6 +1,6 @@
 # REGULON masaüstü arayüzü
 
-Arayüz dili İngilizcedir. Sayılar İngilizce biçiminde gösterilir; para birimi TRY, saat dilimi İstanbul (UTC+3) olarak korunur. Kullanıcının kaydettiği ürün ve müşteri adları çevrilmez.
+Arayüz dili İngilizcedir. Sayılar İngilizce biçiminde gösterilir; ana para birimi TRY'dir (USD, EUR, GBP ve eklenen diğer dövizler kur ile TRY'ye çevrilir), saat dilimi İstanbul (UTC+3) olarak korunur. Kullanıcının kaydettiği ürün ve müşteri adları çevrilmez.
 
 JavaFX istemcisi Regulon web sitesiyle aynı marka kimliğini kullanır: mavi `#1E5EFF` → yeşil `#12C48B` gradyanı, lacivert navigasyon, beyaz kart yüzeyleri ve sitedeki üç düğümlü logo. Yazı tipi olarak uygulamaya gömülü Plus Jakarta Sans kullanılır (`resources/com/regulon/desktop/fonts`, SIL Open Font License).
 
@@ -49,22 +49,22 @@ Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınc
 | Ekran | Çalışan işlemler |
 | --- | --- |
 | Ana Sayfa | Genel kayıt sayımları, son beş sipariş, detay ekranına geçiş, yeni ürün ve sipariş kısayolları |
-| Ürünler | Kod/ad araması, fotoğraflı ürün oluşturma ve düzenleme, önizleme, SKU/beden/renk varyantları |
+| Ürünler | Kod/ad araması, fotoğraflı ürün oluşturma ve düzenleme, önizleme, SKU/beden/renk varyantları; **Pricing** sekmesinde dövizli fiyat listesi, miktar kademeleri (1+, 500+, 1000+), işçilik/genel gider, beden bazında birim maliyet ve kâr marjı, hedef marjdan fiyat önerisi; **Bulk pricing** ile seçili ürünlere hedef marj ya da yüzde değişim |
 | Siparişler | Numara/durum araması, sayfalama, sipariş oluşturma, ürün ekleme, taslak miktarı düzenleme, onay ve uygun durumlarda iptal |
-| Sipariş Detayı | Görselli kalemler; malzeme, üretim, kalite, maliyet, sevkiyat ve geçmiş sekmeleri |
+| Sipariş Detayı | Görselli kalemler; **Pricing & margin** (kademeye göre otomatik birim fiyat, TRY gelir/maliyet/marj; onayda kur ve maliyet dondurulur), malzeme, üretim, kalite, maliyet, sevkiyat ve geçmiş sekmeleri |
 | Malzeme İhtiyacı | Kalem başına reçete sürümü seçimi, depoya göre ihtiyaç/stok/açık hesaplama, çok malzemeli yeni reçete sürümü |
-| Satın Alma | Tedarik siparişi, malzeme kalemi, siparişi verme, lot/rulo bazında mal kabul, uygun durumlarda iptal |
+| Satın Alma | Dövizli tedarik siparişi, birim fiyatlı malzeme kalemi, taslakta fiyat/döviz düzenleme, siparişi verince kurun kilitlenmesi, lot/rulo bazında mal kabul (malzeme maliyeti TRY olarak güncellenir), uygun durumlarda iptal |
 | Stok ve Depolar | Bakiye ve lot/rulo listeleri, stok hareket geçmişi, manuel malzeme girişi |
 | Üretim Planlama | Sipariş kalemi ve reçeteye bağlı plan/tarih/miktar, üretimi başlatma, başlamamış planı iptal |
 | Kesim | Parti oluşturma, kullanılabilir lotlardan malzeme ayırma, tüm tahsisleri kapsayan brüt tüketim/fire ile tamamlama, uygun durumda iptal |
 | Dikim | Kesimden miktar teslim alma, tamamlanan/reddedilen miktar ve ret gerekçesi kaydı |
 | Kalite Kontrol | Denetim oluşturma, kabul/ret miktarı ve ret gerekçesi; kabulden mamul stok oluşması |
-| Maliyet | Malzeme birim fiyatlarıyla tahmin, gerçekleşen malzeme maliyeti, operasyon gideri ve kayıt kapsamı |
+| Maliyet | Malzeme maliyet kartlarından ön doldurulan birim fiyatlarla tahmin (müşteri kumaşı 0), gerçekleşen malzeme maliyeti, operasyon gideri ve kayıt kapsamı |
 | Sevkiyat | Siparişe bağlı taslak, onaylı mamul ekleme, sevkiyatı işleme, taslağı iptal |
 | Raporlar | Sipariş, stok, üretim ve maliyet tabloları; PDF/Excel dışa aktarımı, lot/rulo izlenebilirliği |
 | Yeni iş modülleri | Depolar arası transfer, model/koleksiyon, kalite onaylı iade ve değişim sevkiyatı, dikime/maliyete bağlı fason işler |
 | Activity History / Delivery Tracking | Kullanıcılı işlem geçmişi, teslimat ayrıntıları ve teslim kaydı |
-| Tanımlar | Müşteri, malzeme, depo ve tedarikçi oluşturma; ürün ve fotoğraf yönetimi ayrı Ürünler ekranındadır |
+| Tanımlar | Müşteri, malzeme, depo ve tedarikçi oluşturma; malzeme rengi (palet), renk varyantı (colourway) üretimi ve TRY maliyet; **Currencies** sekmesinde döviz ve günlük kur girişi; depoyu müşteriye ait (fason/emanet kumaş) yapma; ürün ve fotoğraf yönetimi ayrı Ürünler ekranındadır |
 | Yönetim | Yetkili kullanıcı oluşturma, rol/etkinlik değişiklikleri, güvenlik geçmişi, yeni dosyaya yedek oluşturma |
 
 İşlemler mevcut backend kurallarına bağlıdır. İptal, tahmin veya ilerleme gibi her işlem her kayıt durumunda geçerli değildir. Son denetimi backend yapar; başarısız işlem kullanıcıya bildirilir. Backend'deki bütün düzenleme/silme/rezervasyon yardımcı API'leri için ayrı kontrol eklenmiş değildir; tabloda listelenen temel akış uygulanmıştır.
