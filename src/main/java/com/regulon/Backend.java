@@ -128,7 +128,8 @@ public final class Backend {
         boms = new BomService(transactions, authorization, bomRepository,
                 variantRepository, materialRepository, new ProductRepository(), productSpecRepository);
         requirements = new MaterialRequirementsService(transactions, authorization,
-                orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository);
+                orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository,
+                new com.regulon.purchasing.persistence.PurchasePlanningRepository());
         purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting,
                 pricingRepository, pricingEngine, new com.regulon.purchasing.persistence.PurchasePlanningRepository());
         var productionRepository = new ProductionRepository();
