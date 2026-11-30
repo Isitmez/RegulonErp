@@ -75,6 +75,53 @@ public final class SecurityRepository {
         return List.copyOf(users);
     }
 
+    // ------------------------------------------------------------------ administration views
+
+    /** Users with lock state, failed attempts, last successful sign-in and when they were added. */
+    public List<com.regulon.security.domain.UserAccount> accounts(Connection c, long now) throws SQLException {
+        var result = new ArrayList<com.regulon.security.domain.UserAccount>();
+        for (var row : Sql.list(c, """
+                SELECT u.id, u.username, u.active, u.failed_attempts, u.locked_until,
+                       (SELECT max(a.occurred_at) FROM security_audit a WHERE a.subject_user_id=u.id AND a.event_type='LOGIN_SUCCEEDED') AS last_login,
+                       (SELECT min(a.occurred_at) FROM security_audit a WHERE a.subject_user_id=u.id AND a.event_type IN ('USER_CREATED','INITIAL_ADMIN_CREATED')) AS added
+                FROM users u ORDER BY u.username""", r -> new Object[]{r.getLong(1), r.getString(2), r.getInt(3) == 1, r.getInt(4), Sql.nullableLong(r, "locked_until"),
+                        Sql.nullableLong(r, "last_login"), Sql.nullableLong(r, "added")})) {
+            long id = (Long) row[0]; Long lockedUntil = (Long) row[4];
+            result.add(new com.regulon.security.domain.UserAccount(id, (String) row[1], (Boolean) row[2], roles(c, id), lockedUntil != null && lockedUntil > now,
+                    (Integer) row[3], (Long) row[5], (Long) row[6]));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Security events newest first, with actor and subject names. */
+    public List<com.regulon.security.domain.SecurityLogEntry> log(Connection c, int limit, int offset) throws SQLException {
+        return Sql.list(c, """
+                SELECT a.id, a.occurred_at, a.event_type, ua.username, us.username FROM security_audit a
+                LEFT JOIN users ua ON ua.id=a.actor_user_id LEFT JOIN users us ON us.id=a.subject_user_id
+                ORDER BY a.id DESC LIMIT ? OFFSET ?""",
+                r -> new com.regulon.security.domain.SecurityLogEntry(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getString(5)), limit, offset);
+    }
+
+    public long countEvents(Connection c, String event, long sinceMillis) throws SQLException {
+        return Sql.number(c, "SELECT count(*) FROM security_audit WHERE event_type=? AND occurred_at>=?", event, sinceMillis);
+    }
+
+    /** {time, actor name} of the latest event of a type. */
+    public java.util.Optional<Object[]> latest(Connection c, String event) throws SQLException {
+        return Sql.one(c, """
+                SELECT a.occurred_at, u.username FROM security_audit a LEFT JOIN users u ON u.id=a.actor_user_id
+                WHERE a.event_type=? ORDER BY a.id DESC LIMIT 1""", r -> new Object[]{r.getLong(1), r.getString(2)}, event);
+    }
+
+    public long lockedCount(Connection c, long now) throws SQLException {
+        return Sql.number(c, "SELECT count(*) FROM users WHERE locked_until IS NOT NULL AND locked_until>?", now);
+    }
+
+    /** Sets a new password hash, clears the sign-in lock and ends the user's sessions. */
+    public void setPassword(Connection c, long id, String hash) throws SQLException {
+        Sql.update(c, "UPDATE users SET password_hash=?, failed_attempts=0, locked_until=NULL, security_version=security_version+1 WHERE id=?", hash, id);
+    }
+
     private static Account account(ResultSet r) throws SQLException {
         return new Account(r.getLong("id"), r.getString("username"), r.getString("password_hash"), r.getInt("active") == 1,
                 r.getInt("failed_attempts"), Sql.nullableLong(r, "locked_until"), r.getLong("security_version"));
