@@ -15,6 +15,7 @@ import com.regulon.purchasing.domain.*;
 import com.regulon.shipment.domain.Shipment;
 import com.regulon.shipment.domain.ShipmentStatus;
 import com.regulon.security.domain.*;
+import com.regulon.numbering.DocumentType;
 import javafx.collections.FXCollections;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -72,6 +73,8 @@ final class ModuleScreens {
         result.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> table.getSelectionModel().getSelectedItem() == null || !allowed.test(table.getSelectionModel().getSelectedItem()), table.getSelectionModel().selectedItemProperty())); return result;
     }
     private static FlowPane tools(Node... nodes) { return new FlowPane(8, 8, nodes); }
+    /** Opens a form once the next document number is known. */
+    private void numbered(DocumentType type, Consumer<String> open) { app.run(() -> b.numbering().next(s, type), open); }
     private List<CustomerOrder> orders() { return all((limit, offset) -> b.orders().search(s, null, null, null, limit, offset)); }
     private List<ProductionOrder> productions() { return all((limit, offset) -> b.production().list(s, limit, offset)); }
     private List<Material> materials() { return all((limit, offset) -> b.materials().list(s, limit, offset)); }
@@ -101,8 +104,9 @@ final class ModuleScreens {
     }
 
     void createOrder() {
-        app.run(() -> all((limit, offset) -> b.customers().list(s, limit, offset)), customers -> {
-            var f = form("New customer order").text("number", "Order number", "").pick("customer", "Customer", customers, Customer::name);
+        app.run(() -> Map.entry(all((limit, offset) -> b.customers().list(s, limit, offset)), b.numbering().next(s, DocumentType.ORDER)), loaded -> {
+            var customers = loaded.getKey();
+            var f = form("New customer order").text("number", "Order number", loaded.getValue()).pick("customer", "Customer", customers, Customer::name);
             edit(f, data -> { String number = data.text("number"); long customer = data.choice("customer", Customer.class).id();
                 app.run(() -> b.orders().create(s, number, customer), order -> { app.orderDetail(order.id()); new OrderGrid(app).open(order.id(), null); }); });
         });
@@ -129,11 +133,14 @@ final class ModuleScreens {
         });
         var confirm = action("Confirm order", Permission.MANAGE_ORDERS, () -> load(() -> b.orders().confirm(s, order.id()), () -> app.orderDetail(order.id())));
         confirm.setDisable(!draft || lines.getItems().isEmpty());
+        var plan = action("Plan production", Permission.MANAGE_PRODUCTION, () -> new PlanOrderDialog(app).open(order.id()));
+        boolean plannable = order.status() == OrderStatus.CONFIRMED || order.status() == OrderStatus.IN_PRODUCTION || order.status() == OrderStatus.PARTIALLY_FULFILLED;
+        plan.setVisible(plannable && app.can(Permission.MANAGE_PRODUCTION)); plan.setManaged(plan.isVisible()); plan.setId("plan-production");
         var cancel = action("Cancel order", Permission.MANAGE_ORDERS, () -> load(() -> b.orders().cancel(s, order.id()), () -> app.orderDetail(order.id())));
         cancel.setDisable(!(draft || order.status() == OrderStatus.CONFIRMED));
         for (var control : List.of(grid, add, update, confirm)) { control.setVisible(draft && app.can(Permission.MANAGE_ORDERS)); control.setManaged(control.isVisible()); }
         cancel.setVisible((draft || order.status() == OrderStatus.CONFIRMED) && app.can(Permission.MANAGE_ORDERS)); cancel.setManaged(cancel.isVisible());
-        return tools(grid, add, update, confirm, cancel);
+        return tools(grid, add, update, confirm, plan, cancel);
     }
 
     private record RequirementData(List<CustomerOrder> orders, List<Warehouse> warehouses, List<Material> materials) { }
@@ -225,7 +232,7 @@ final class ModuleScreens {
         });
     }
     private void createPurchase() {
-        app.run(() -> new PurchaseOptions(all((limit, offset) -> b.suppliers().list(s, limit, offset)), b.currencies().currencies(s)), options -> edit(form("Create purchase order").text("number", "Purchase order number", "")
+        app.run(() -> new PurchaseOptions(all((limit, offset) -> b.suppliers().list(s, limit, offset)), b.currencies().currencies(s), b.numbering().next(s, DocumentType.PURCHASE)), options -> edit(form("Create purchase order").text("number", "Purchase order number", options.number())
                 .pick("supplier", "Supplier", options.suppliers(), Supplier::name).pick("currency", "Currency", options.currencies(), c -> c.code() + " · " + c.name()), data -> {
             String number = data.text("number"); long supplier = data.choice("supplier", Supplier.class).id(); String currency = data.choice("currency", com.regulon.pricing.domain.Currency.class).code();
             load(() -> b.purchasing().create(s, number, supplier, currency), () -> app.navigate("Purchasing"));
@@ -238,7 +245,7 @@ final class ModuleScreens {
             load(() -> price == null ? b.purchasing().addLine(s, order.id(), material, quantity) : b.purchasing().addLine(s, order.id(), material, quantity, price), () -> app.navigate("Purchasing"));
         }));
     }
-    private record PurchaseOptions(List<Supplier> suppliers, List<com.regulon.pricing.domain.Currency> currencies) { }
+    private record PurchaseOptions(List<Supplier> suppliers, List<com.regulon.pricing.domain.Currency> currencies, String number) { }
     private record PriceOptions(List<com.regulon.pricing.domain.Currency> currencies, Map<Long, Material> materials) { }
     private static String perUnit(Material material) { return Display.unit(material.unit()).toLowerCase(Locale.ROOT).replaceAll("s$", ""); }
     private void purchasePrices(PurchaseRow row) {
@@ -301,13 +308,14 @@ final class ModuleScreens {
                 selected("Cancel plan", Permission.MANAGE_PRODUCTION, list, row -> row.order().status() == ProductionStatus.PLANNED, row -> load(() -> b.production().cancel(s, row.order().id()), () -> app.navigate("Production Planning"))));
     }
     private record PlanChoice(CustomerOrder order, OrderLine line, BomVersion bom, String sku) { String title() { return order.orderNumber() + " · " + sku + " - BOM " + bom.version(); } }
+    void createProductionPublic() { createProduction(); }
     private void createProduction() {
         app.run(() -> {
             var options = new ArrayList<PlanChoice>();
             for (var order : orders()) if (order.status() == OrderStatus.CONFIRMED || order.status() == OrderStatus.IN_PRODUCTION || order.status() == OrderStatus.PARTIALLY_FULFILLED)
                 for (var line : b.orders().lines(s, order.id())) for (var bom : all((limit, offset) -> b.boms().list(s, line.variantId(), limit, offset))) options.add(new PlanChoice(order, line, bom, b.products().getVariant(s, line.variantId()).sku()));
-            return options;
-        }, options -> edit(form("Plan production").text("number", "Production order no.", "").pick("source", "Order / product / BOM", options, PlanChoice::title)
+            return Map.entry(options, b.numbering().next(s, DocumentType.PRODUCTION));
+        }, loaded -> edit(form("Plan production").text("number", "Production order no.", loaded.getValue()).pick("source", "Order / product / BOM", loaded.getKey(), PlanChoice::title)
                 .text("quantity", "Planned (units)", "1").date("start", "Start", LocalDate.now()).date("end", "End", LocalDate.now().plusDays(7)), data -> {
             var source = data.choice("source", PlanChoice.class); String number = data.text("number"); long quantity = data.whole("quantity"); var start = data.date("start"); var end = data.date("end");
             load(() -> b.production().create(s, number, source.line().id(), source.bom().id(), quantity, start, end), () -> app.navigate("Production Planning"));
@@ -319,9 +327,9 @@ final class ModuleScreens {
             var list = table(rows, col("Cutting no.", CuttingRecord::cuttingNumber), col("Planned", r -> Display.number(r.plannedQuantity())), col("Completed", r -> Display.number(r.completedQuantity())), col("Status", r -> Display.status(r.status())));
             var allocations = new VBox(10);
             list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> { allocations.getChildren().clear(); if (selected != null) allocations.getChildren().add(panel("Material allocations", table(selected.allocations(), col("Allocation", a -> "" + a.id()), col("Lot", a -> "" + a.lotId()), col("Allocated", a -> Display.quantity(a.quantity()))))); });
-            body.getChildren().setAll(tools(action("+ Cutting batch", Permission.MANAGE_PRODUCTION, () -> edit(form("Create cutting batch").text("number", "Cutting no.", "").text("quantity", "Planned (units)", "1"), data -> {
+            body.getChildren().setAll(tools(action("+ Cutting batch", Permission.MANAGE_PRODUCTION, () -> numbered(DocumentType.CUTTING, next -> edit(form("Create cutting batch").text("number", "Cutting no.", next).text("quantity", "Planned (units)", "1"), data -> {
                 String number = data.text("number"); long quantity = data.whole("quantity"); load(() -> b.cutting().create(s, number, production.id(), quantity), () -> app.navigate("Cutting"));
-            })), selected("Allocate fabric", Permission.MANAGE_PRODUCTION, list, this::allocate), selected("Complete cutting", Permission.MANAGE_PRODUCTION, list, this::completeCutting),
+            }))), selected("Allocate fabric", Permission.MANAGE_PRODUCTION, list, this::allocate), selected("Complete cutting", Permission.MANAGE_PRODUCTION, list, this::completeCutting),
                     selected("Cancel batch", Permission.MANAGE_PRODUCTION, list, row -> load(() -> b.cutting().cancel(s, row.id()), () -> app.navigate("Cutting")))), panel("Cutting batches", list), allocations);
         }));
     }
@@ -348,8 +356,9 @@ final class ModuleScreens {
     private void sewing() {
         productionScope("Sewing", "Batches received from cutting and completed or rejected production quantities.", (body, production) -> app.run(() -> all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)), rows -> {
             var list = table(rows, col("Sewing no.", SewingRecord::sewingNumber), col("Received", r -> Display.number(r.receivedQuantity())), col("Completed", r -> Display.number(r.completedQuantity())), col("Rejected", r -> Display.number(r.rejectedQuantity())), col("Pending", r -> Display.number(r.pendingQuantity())));
-            body.getChildren().setAll(tools(action("+ Receive from cutting", Permission.MANAGE_PRODUCTION, () -> app.run(() -> all((limit, offset) -> b.cutting().list(s, production.id(), limit, offset)), cuts -> {
-                edit(form("Receive for sewing").text("number", "Sewing no.", "").pick("cut", "Cutting batch", cuts.stream().filter(c -> c.completedQuantity() > 0).toList(), CuttingRecord::cuttingNumber).text("quantity", "Received (units)", "1"), data -> {
+            body.getChildren().setAll(tools(action("+ Receive from cutting", Permission.MANAGE_PRODUCTION, () -> app.run(() -> Map.entry(all((limit, offset) -> b.cutting().list(s, production.id(), limit, offset)), b.numbering().next(s, DocumentType.SEWING)), loaded -> {
+                var cuts = loaded.getKey();
+                edit(form("Receive for sewing").text("number", "Sewing no.", loaded.getValue()).pick("cut", "Cutting batch", cuts.stream().filter(c -> c.completedQuantity() > 0).toList(), CuttingRecord::cuttingNumber).text("quantity", "Received (units)", "1"), data -> {
                     String number = data.text("number"); long cut = data.choice("cut", CuttingRecord.class).id(), quantity = data.whole("quantity"); load(() -> b.sewing().receive(s, number, cut, quantity), () -> app.navigate("Sewing"));
                 });
             })), selected("Record progress", Permission.MANAGE_PRODUCTION, list, row -> row.pendingQuantity() > 0, row -> edit(form("Sewing progress").note(row.pendingQuantity() + " units awaiting processing.")
@@ -360,12 +369,12 @@ final class ModuleScreens {
         }));
     }
 
-    private record InspectionOptions(List<SewingRecord> sewing, List<Warehouse> warehouses) { }
+    private record InspectionOptions(List<SewingRecord> sewing, List<Warehouse> warehouses, String number) { }
     private void quality() {
         productionScope("Quality Control", "Inspection records, acceptance decisions and finished goods ready for shipment.", (body, production) -> app.run(() -> all((limit, offset) -> b.quality().list(s, production.id(), limit, offset)), rows -> {
             var list = table(rows, col("Inspection", QualityInspection::inspectionNumber), col("Inspected", r -> Display.number(r.inspectedQuantity())), col("Accepted", r -> Display.number(r.acceptedQuantity())), col("Rejected", r -> Display.number(r.rejectedQuantity())), col("Pending", r -> Display.number(r.pendingQuantity())));
-            body.getChildren().setAll(tools(action("+ Create inspection", Permission.MANAGE_QUALITY, () -> app.run(() -> new InspectionOptions(all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)), warehouses()), choices -> {
-                edit(form("Quality inspection").text("number", "Inspection no.", "").pick("sewing", "Sewing record", choices.sewing(), SewingRecord::sewingNumber).pick("warehouse", "Finished goods warehouse", choices.warehouses(), Warehouse::name).text("quantity", "To inspect (units)", "1"), data -> {
+            body.getChildren().setAll(tools(action("+ Create inspection", Permission.MANAGE_QUALITY, () -> app.run(() -> new InspectionOptions(all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)), warehouses(), b.numbering().next(s, DocumentType.INSPECTION)), choices -> {
+                edit(form("Quality inspection").text("number", "Inspection no.", choices.number()).pick("sewing", "Sewing record", choices.sewing(), SewingRecord::sewingNumber).pick("warehouse", "Finished goods warehouse", choices.warehouses(), Warehouse::name).text("quantity", "To inspect (units)", "1"), data -> {
                     String number = data.text("number"); long sewing = data.choice("sewing", SewingRecord.class).id(), warehouse = data.choice("warehouse", Warehouse.class).id(), quantity = data.whole("quantity");
                     load(() -> b.quality().createInspection(s, number, sewing, warehouse, quantity), () -> app.navigate("Quality Control"));
                 });
@@ -414,7 +423,7 @@ final class ModuleScreens {
             var list = table(rows, col("Shipment no.", Shipment::shipmentNumber), col("Status", r -> Display.status(r.status())), col("Quantity", r -> Display.number(r.items().stream().mapToLong(i -> i.quantity()).sum())), col("Posted (UTC)", r -> r.postedAt() == null ? "—" : r.postedAt()));
             var details = new VBox(12);
             list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> { details.getChildren().clear(); if (selected != null) details.getChildren().add(panel("Shipment lines", table(selected.items(), col("Line", r -> "" + r.id()), col("Finished stock", r -> "" + r.finishedStockId()), col("Quantity", r -> Display.number(r.quantity()))))); });
-            content.getChildren().addAll(tools(action("+ New shipment", Permission.MANAGE_SHIPMENTS, () -> app.run(this::orders, options -> edit(form("Create shipment").text("number", "Shipment no.", "").pick("order", "Order", options, CustomerOrder::orderNumber), data -> {
+            content.getChildren().addAll(tools(action("+ New shipment", Permission.MANAGE_SHIPMENTS, () -> app.run(() -> Map.entry(orders(), b.numbering().next(s, DocumentType.SHIPMENT)), loaded -> edit(form("Create shipment").text("number", "Shipment no.", loaded.getValue()).pick("order", "Order", loaded.getKey(), CustomerOrder::orderNumber), data -> {
                 String number = data.text("number"); long order = data.choice("order", CustomerOrder.class).id(); load(() -> b.shipments().create(s, number, order), () -> app.navigate("Shipments"));
             }))), selected("Add finished goods", Permission.MANAGE_SHIPMENTS, list, this::addShipmentItem),
                     selected("Post shipment", Permission.MANAGE_SHIPMENTS, list, row -> row.status() == ShipmentStatus.DRAFT && !row.items().isEmpty(), row -> { String key = operation(); load(() -> b.shipments().post(s, key, row.id()), () -> app.navigate("Shipments")); }),

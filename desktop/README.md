@@ -56,7 +56,8 @@ Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınc
 | Malzeme İhtiyacı | Kalem başına reçete sürümü seçimi, depoya göre ihtiyaç/stok/açık hesaplama, çok malzemeli yeni reçete sürümü |
 | Satın Alma | Dövizli tedarik siparişi, birim fiyatlı malzeme kalemi, taslakta fiyat/döviz düzenleme, siparişi verince kurun kilitlenmesi, lot/rulo bazında mal kabul (malzeme maliyeti TRY olarak güncellenir), uygun durumlarda iptal |
 | Stok ve Depolar | Bakiye ve lot/rulo listeleri, stok hareket geçmişi, manuel malzeme girişi |
-| Üretim Planlama | Sipariş kalemi ve reçeteye bağlı plan/tarih/miktar, üretimi başlatma, başlamamış planı iptal |
+| Üretim Planlama | **Board / Timeline / List** görünümleri: aşama sütunlarında (Planned → Material prep → Cutting → Sewing → Quality → Ready to ship) ürün görselli kartlar, kesim/dikim/onay ilerleme çubukları, "Late / Due risk / Due soon" etiketleri; zaman çizelgesinde tarih çubukları, termin işaretleri, bugün çizgisi ve çalışılmayan günler. **Plan an order…** onaylı siparişin tüm satırlarını tek tıkla planlar (son reçete, kalan adet, otomatik `PR-0001` numaraları; süre SAM ve hat kapasitesinden). **Line capacity** ile operatör, günlük saat ve haftalık çalışma günü |
+| İş emri kartı | Karta tıklayınca açılır: Plan → Kesim → Dikim → Kalite → Sevk adım göstergesi, **Next step** butonu (üretimi başlat, kesim partisi, malzemeleri otomatik ayır, kesimi tamamla, dikime al, dikim ilerlemesi, kalite denetimi, kalite kararı). Formlar numara ve kalan adetle dolu gelir; otomatik ayırma müşteri kumaşını önce, sonra en eski lotu kullanır ve kumaşa fire payı ekler; kesim tamamlama reçeteye tam eşit net tüketimle dolu gelir. Malzeme, kesim, dikim, kalite ve geçmiş sekmeleri |
 | Kesim | Parti oluşturma, kullanılabilir lotlardan malzeme ayırma, tüm tahsisleri kapsayan brüt tüketim/fire ile tamamlama, uygun durumda iptal |
 | Dikim | Kesimden miktar teslim alma, tamamlanan/reddedilen miktar ve ret gerekçesi kaydı |
 | Kalite Kontrol | Denetim oluşturma, kabul/ret miktarı ve ret gerekçesi; kabulden mamul stok oluşması |
@@ -67,6 +68,8 @@ Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınc
 | Activity History / Delivery Tracking | Kullanıcılı işlem geçmişi, teslimat ayrıntıları ve teslim kaydı |
 | Tanımlar | Müşteri, malzeme, depo ve tedarikçi oluşturma; malzeme rengi (palet), renk varyantı (colourway) üretimi ve TRY maliyet; **Currencies** sekmesinde döviz ve günlük kur girişi; **Operations** sekmesinde operasyon kütüphanesi ile dakika maliyeti ve hat verimliliği (işçilik = SAM × dakika maliyeti ÷ verim); depoyu müşteriye ait (fason/emanet kumaş) yapma; ürün ve fotoğraf yönetimi ayrı Ürünler ekranındadır |
 | Yönetim | Yetkili kullanıcı oluşturma, rol/etkinlik değişiklikleri, güvenlik geçmişi, yeni dosyaya yedek oluşturma |
+
+Yeni sipariş, satın alma, üretim, kesim, dikim, kalite ve sevkiyat formlarında belge numarası (`SO-0001`, `PO-0001`, `PR-0001`, `CUT-0001`, `SEW-0001`, `QC-0001`, `SHP-0001`) otomatik önerilir; istenirse değiştirilebilir.
 
 İşlemler mevcut backend kurallarına bağlıdır. İptal, tahmin veya ilerleme gibi her işlem her kayıt durumunda geçerli değildir. Son denetimi backend yapar; başarısız işlem kullanıcıya bildirilir. Backend'deki bütün düzenleme/silme/rezervasyon yardımcı API'leri için ayrı kontrol eklenmiş değildir; tabloda listelenen temel akış uygulanmıştır.
 
