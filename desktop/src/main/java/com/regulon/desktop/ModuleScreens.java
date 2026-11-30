@@ -47,7 +47,7 @@ final class ModuleScreens {
         switch (name) {
             case "Material Requirements" -> requirements(); case "Purchasing" -> purchasing(); case "Cutting" -> cutting();
             case "Sewing" -> sewing(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> costing();
-            case "Shipments" -> shipments(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
+            case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
             default -> throw new IllegalArgumentException("Unknown module");
         }
     }
@@ -134,13 +134,17 @@ final class ModuleScreens {
         var confirm = action("Confirm order", Permission.MANAGE_ORDERS, () -> load(() -> b.orders().confirm(s, order.id()), () -> app.orderDetail(order.id())));
         confirm.setDisable(!draft || lines.getItems().isEmpty());
         var plan = action("Plan production", Permission.MANAGE_PRODUCTION, () -> new PlanOrderDialog(app).open(order.id()));
+        var ship = action("Prepare shipment", Permission.MANAGE_SHIPMENTS, () -> new ShipmentDialog(app).open(order.id(), () -> app.orderDetail(order.id())));
+        boolean shippable = order.status() == OrderStatus.IN_PRODUCTION || order.status() == OrderStatus.PARTIALLY_FULFILLED;
+        ship.setVisible(shippable && app.can(Permission.MANAGE_SHIPMENTS)); ship.setManaged(ship.isVisible()); ship.setId("order-ship");
+        ship.getStyleClass().remove("primary"); ship.getStyleClass().add("secondary");
         boolean plannable = order.status() == OrderStatus.CONFIRMED || order.status() == OrderStatus.IN_PRODUCTION || order.status() == OrderStatus.PARTIALLY_FULFILLED;
         plan.setVisible(plannable && app.can(Permission.MANAGE_PRODUCTION)); plan.setManaged(plan.isVisible()); plan.setId("plan-production");
         var cancel = action("Cancel order", Permission.MANAGE_ORDERS, () -> load(() -> b.orders().cancel(s, order.id()), () -> app.orderDetail(order.id())));
         cancel.setDisable(!(draft || order.status() == OrderStatus.CONFIRMED));
         for (var control : List.of(grid, add, update, confirm)) { control.setVisible(draft && app.can(Permission.MANAGE_ORDERS)); control.setManaged(control.isVisible()); }
         cancel.setVisible((draft || order.status() == OrderStatus.CONFIRMED) && app.can(Permission.MANAGE_ORDERS)); cancel.setManaged(cancel.isVisible());
-        return tools(grid, add, update, confirm, plan, cancel);
+        return tools(grid, add, update, confirm, plan, ship, cancel);
     }
 
     private record RequirementData(List<CustomerOrder> orders, List<Warehouse> warehouses, List<Material> materials) { }
