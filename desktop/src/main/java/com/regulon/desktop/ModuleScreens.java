@@ -398,23 +398,50 @@ final class ModuleScreens {
         }));
     }
 
-    private record Definitions(List<Customer> customers, List<Material> materials, List<Warehouse> warehouses, List<Supplier> suppliers) { }
+    private record Definitions(List<Customer> customers, List<Material> materials, List<Warehouse> warehouses, List<Supplier> suppliers,
+                               Map<Long, MaterialSpec> specs, List<com.regulon.masterdata.domain.Color> colours,
+                               List<com.regulon.masterdata.domain.SizeSet> sizeSets) { }
     private void definitions() {
-        var content = app.page("Master Data", "Customers, materials, warehouses and suppliers. Manage product cards in Products.");
-        app.run(() -> new Definitions(all((l, o) -> b.customers().list(s, l, o)), materials(), warehouses(), all((l, o) -> b.suppliers().list(s, l, o))), data -> {
+        var content = app.page("Master Data", "Customers, material cards, colours, size sets, warehouses and suppliers. Manage product cards in Products.");
+        app.run(() -> new Definitions(all((l, o) -> b.customers().list(s, l, o)), materials(), warehouses(), all((l, o) -> b.suppliers().list(s, l, o)),
+                b.materials().specs(s), b.referenceData().colors(s), b.referenceData().sizeSets(s)), data -> {
+            var forms = new TextileForms(app);
+            Runnable refresh = () -> app.navigate("Master Data");
             var customers = table(data.customers(), col("Code", Customer::code), col("Customer", Customer::name), col("Email", c -> Objects.toString(c.email(), "—")), col("Phone", c -> Objects.toString(c.phone(), "—")));
-            var materialList = table(data.materials(), col("Code", Material::code), col("Material", Material::name), col("Unit", m -> Display.unit(m.unit())));
-            var warehouseList = table(data.warehouses(), col("Code", Warehouse::code), col("Warehouse", Warehouse::name));
-            var suppliers = table(data.suppliers(), col("Code", Supplier::code), col("Supplier", Supplier::name));
-            content.getChildren().add(new TabPane(tab("Customers", new VBox(14, action("+ Customer", Permission.MANAGE_CUSTOMERS, this::createCustomer), customers)),
-                    tab("Materials", new VBox(14, action("+ Material", Permission.MANAGE_MATERIALS, this::createMaterial), materialList)),
-                    tab("Warehouses", new VBox(14, action("+ Warehouse", Permission.MANAGE_WAREHOUSES, this::createWarehouse), warehouseList)),
-                    tab("Suppliers", new VBox(14, action("+ Supplier", Permission.MANAGE_SUPPLIERS, this::createSupplier), suppliers))));
+            Function<Material, MaterialSpec> spec = m -> data.specs().get(m.id());
+            var materialList = table(data.materials(), col("Code", Material::code), col("Material", Material::name),
+                    col("Category", m -> spec.apply(m) == null ? "Not set" : Display.label(spec.apply(m).category())),
+                    col("Construction", m -> spec.apply(m) == null ? "—" : construction(spec.apply(m))),
+                    col("g/m²", m -> spec.apply(m) == null || spec.apply(m).gsm() == null ? "—" : spec.apply(m).gsm().toString()),
+                    col("Width", m -> spec.apply(m) == null ? "—" : Display.cm(spec.apply(m).widthMm())),
+                    col("Composition", m -> spec.apply(m) == null ? "—" : Display.composition(spec.apply(m).composition())),
+                    col("Unit", m -> Display.unit(m.unit())));
+            var editMaterial = selected("Edit material card", Permission.MANAGE_MATERIALS, materialList, m -> forms.materialCard(m, spec.apply(m), refresh));
+            var colourList = table(data.colours(), col("Code", com.regulon.masterdata.domain.Color::code));
+            colourList.getColumns().add(TextileForms.swatch("Swatch", com.regulon.masterdata.domain.Color::hex));
+            colourList.getColumns().addAll(List.of(col("Colour", com.regulon.masterdata.domain.Color::name),
+                    col("Pantone", c -> Objects.toString(c.pantone(), "—")), col("Hex", c -> Objects.toString(c.hex(), "—"))));
+            var editColour = selected("Edit colour", Permission.MANAGE_PRODUCTS, colourList, c -> forms.colour(c, refresh));
+            var sizeList = table(data.sizeSets(), col("Code", com.regulon.masterdata.domain.SizeSet::code), col("Size set", com.regulon.masterdata.domain.SizeSet::name),
+                    col("Sizes", z -> String.join("  ·  ", z.sizes())));
+            var editSizes = selected("Edit size set", Permission.MANAGE_PRODUCTS, sizeList, z -> forms.sizeSet(z, refresh));
+            content.getChildren().add(new TabPane(
+                    tab("Materials", new VBox(14, new HBox(10, action("+ Material card", Permission.MANAGE_MATERIALS, () -> forms.materialCard(null, null, refresh)), editMaterial), materialList)),
+                    tab("Colours", new VBox(14, new HBox(10, action("+ Colour", Permission.MANAGE_PRODUCTS, () -> forms.colour(null, refresh)), editColour), colourList)),
+                    tab("Size sets", new VBox(14, new HBox(10, action("+ Size set", Permission.MANAGE_PRODUCTS, () -> forms.sizeSet(null, refresh)), editSizes), sizeList)),
+                    tab("Customers", new VBox(14, action("+ Customer", Permission.MANAGE_CUSTOMERS, this::createCustomer), customers)),
+                    tab("Warehouses", new VBox(14, action("+ Warehouse", Permission.MANAGE_WAREHOUSES, this::createWarehouse), warehouseTable(data))),
+                    tab("Suppliers", new VBox(14, action("+ Supplier", Permission.MANAGE_SUPPLIERS, this::createSupplier), table(data.suppliers(), col("Code", Supplier::code), col("Supplier", Supplier::name))))));
         });
+    }
+    private static TableView<Warehouse> warehouseTable(Definitions data) { return table(data.warehouses(), col("Code", Warehouse::code), col("Warehouse", Warehouse::name)); }
+    private static String construction(MaterialSpec spec) {
+        String structure = Objects.toString(spec.structure(), "");
+        if (spec.construction() == null) return structure.isEmpty() ? "—" : structure;
+        return Display.label(spec.construction()) + (structure.isEmpty() ? "" : " · " + structure);
     }
     private void createCustomer() { edit(form("New customer").text("code", "Code", "").text("name", "Customer name", "").text("email", "Email (optional)", "").text("phone", "Phone (optional)", ""), d -> { String code = d.text("code"), name = d.text("name"), email = d.text("email"), phone = d.text("phone"); load(() -> b.customers().create(s, code, name, email, phone), () -> app.navigate("Master Data")); }); }
     private void createSupplier() { edit(form("New supplier").text("code", "Code", "").text("name", "Supplier name", "").text("email", "Email (optional)", "").text("phone", "Phone (optional)", ""), d -> { String code = d.text("code"), name = d.text("name"), email = d.text("email"), phone = d.text("phone"); load(() -> b.suppliers().create(s, code, name, email, phone), () -> app.navigate("Master Data")); }); }
-    private void createMaterial() { edit(form("New material").text("code", "Material code", "").text("name", "Material name", "").pick("unit", "Unit", List.of(MaterialUnit.values()), Display::unit), d -> { String code = d.text("code"), name = d.text("name"); var unit = d.choice("unit", MaterialUnit.class); load(() -> b.materials().create(s, code, name, unit), () -> app.navigate("Master Data")); }); }
     private void createWarehouse() { edit(form("New warehouse").text("code", "Warehouse code", "").text("name", "Warehouse name", ""), d -> { String code = d.text("code"), name = d.text("name"); load(() -> b.warehouses().create(s, code, name), () -> app.navigate("Master Data")); }); }
 
     private void management() {

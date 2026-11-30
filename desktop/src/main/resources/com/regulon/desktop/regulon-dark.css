@@ -195,3 +195,14 @@
 
 .flat, .flat:hover { -fx-effect: null; }
 .kpi:hover > .shadow-layer { -fx-border-color: #4C7BFF80; -fx-effect: dropshadow(three-pass-box, #1E5EFF40, 32, 0, 0, 12); }
+
+/* Textile master data */
+.swatch { -fx-border-color: #3A4A68; }
+.composition-total { -fx-text-fill: #8C9AB3; }
+.composition-ok { -fx-text-fill: #4ADE80; }
+.composition-bad { -fx-text-fill: #F87171; }
+.spec-chip { -fx-background-color: #1C2A4A; -fx-text-fill: #9DB8FF; }
+.spec-line { -fx-text-fill: #C8D2E3; }
+.chart-grid { -fx-background-color: #111827; -fx-border-color: #233047; }
+.chart-head { -fx-text-fill: #8C9AB3; }
+.chart-cell { -fx-text-fill: #E6EBF5; }

@@ -70,4 +70,54 @@ final class Display {
         };
         return "Operation could not be completed. Check the workspace and input fields, then retry.";
     }
+
+    // ------------------------------------------------------------------ textile helpers
+
+    private static final java.util.Map<String, String> LABELS = java.util.Map.of(
+            "T_SHIRT", "T-shirt", "V_NECK", "V-neck", "NON_WOVEN", "Non-woven", "THREE_QUARTER", "Three-quarter",
+            "MOCK_NECK", "Mock neck", "RECYCLED_POLYESTER", "Recycled polyester");
+
+    /** Natural label for a textile enum constant (T_SHIRT -> T-shirt, POLO_COLLAR -> Polo collar). */
+    static String label(Enum<?> value) {
+        if (value == null) return "—";
+        var special = LABELS.get(value.name());
+        if (special != null) return special;
+        String words = value.name().replace('_', ' ').toLowerCase(Locale.ROOT);
+        return Character.toUpperCase(words.charAt(0)) + words.substring(1);
+    }
+
+    /** "95% Cotton · 5% Elastane", largest share first. */
+    static String composition(java.util.Map<com.regulon.inventory.domain.Fiber, Integer> fibres) {
+        if (fibres == null || fibres.isEmpty()) return "—";
+        return fibres.entrySet().stream()
+                .sorted(java.util.Map.Entry.<com.regulon.inventory.domain.Fiber, Integer>comparingByValue().reversed()
+                        .thenComparing(java.util.Map.Entry.comparingByKey()))
+                .map(e -> e.getValue() + "% " + label(e.getKey()))
+                .collect(java.util.stream.Collectors.joining(" · "));
+    }
+
+    /** Millimetres as centimetres with at most one decimal. */
+    static String cm(Integer mm) { return mm == null ? "—" : tenthsText(mm) + " cm"; }
+
+    /** Per-mille as a percentage with at most one decimal. */
+    static String percent(Integer perMille) { return perMille == null ? "—" : tenthsText(perMille) + "%"; }
+
+    /** Tenths (mm or per-mille) as editable text: 185 -> "18.5", blank for null. */
+    static String tenthsText(Integer tenths) { return tenths == null ? "" : BigDecimal.valueOf(tenths, 1).stripTrailingZeros().toPlainString(); }
+
+    /** Parses "18,5" / "18.5" to 185 tenths; blank means not set. */
+    static Integer tenths(String text) {
+        String value = text == null ? "" : text.strip();
+        if (value.isEmpty()) return null;
+        if (!value.matches("[0-9]{1,6}([.,][0-9])?")) throw new IllegalArgumentException("Enter a number with at most one decimal.");
+        return new BigDecimal(value.replace(',', '.')).movePointRight(1).intValueExact();
+    }
+
+    /** Parses an optional whole number; blank means not set. */
+    static Integer whole(String text) {
+        String value = text == null ? "" : text.strip();
+        if (value.isEmpty()) return null;
+        if (!value.matches("[0-9]{1,6}")) throw new IllegalArgumentException("Enter a whole number.");
+        return Integer.parseInt(value);
+    }
 }
