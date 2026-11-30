@@ -1,0 +1,57 @@
+# Demo senaryosu (bitirme sunumu)
+
+Süre: yaklaşık 15 dakika. Arayüz İngilizcedir; aşağıda buton adları ekranda göründüğü gibi yazılmıştır. Akış,
+tek bir tekstil siparişinin siparişten sevkiyata nasıl ilerlediğini anlatır; her adımda "tek tıkla / tek tabloda"
+yapılan işi vurgulayın.
+
+## Hazırlık (sunumdan önce)
+
+1. `.\start-desktop.ps1` ile uygulamayı açın, **Demo workspace** sekmesinden bir parola belirleyip demo
+   çalışma alanını oluşturun (kullanıcı `demo-admin`). Demo dosyası her seferinde yeni oluşturulur.
+2. Sunumda yeni demo oluşturmak yerine hazırladığınız dosyayı açmak isterseniz:
+   `.\start-desktop.ps1 -Database 'C:\RegulonData\sunum.db'` (dosya yolunu çalışma alanı etiketinin ipucundan
+   kopyalayın).
+3. Yedek plan: aynı akışın ekran kaydı videosu ve sabit bir demo dosyasının kopyası hazır olsun. İnternet
+   gerekmez; her şey yerel SQLite dosyasında çalışır.
+4. Koyu tema isteniyorsa üst çubuktaki tema düğmesiyle açın; seçim hatırlanır.
+
+## Akış
+
+| # | Ekran | Gösterilecek | Söylenecek ana nokta |
+| --- | --- | --- | --- |
+| 1 | **Home** | KPI kartları, üretim hattı (Planned → Cut → Sewn → Approved → Shipped), bu ayın cirosu ve marjı | Tüm fabrika tek bakışta; rakamlar canlı veriden. |
+| 2 | **Products** | DEMO-TEE kartı: teknik föy, beden × renk varyantları, **Sewing** sekmesinde operasyonlar ve SAM, **Pricing** sekmesinde kademeli fiyat ve marj | Ürün kartı tekstile özgü: gramaj, en, elyaf, standart dakika. |
+| 3 | **Orders** | DEMO-SO-POLO-02 taslağı → **+ Size × colour grid**: Excel'den blok yapıştırma, canlı toplam ve fiyat kademesi | Yüzlerce adet tek tabloda girilir; fiyat kademeye göre kendiliğinden değişir. |
+| 4 | **Production Planning** | Board / Timeline, **Plan an order…** | Onaylı sipariş tek tıkla planlanır; süre SAM ve hat kapasitesinden. |
+| 5 | **Purchasing** | Önerilen satın almalar → **Review & create orders** | Eksik malzeme açık iş emirlerinden hesaplanır, tedarikçi başına taslak oluşur. |
+| 6 | **Cutting** | **Ready to lay** listesinde DEMO-SO-SWEAT-03 (Heather grey) → **Plan lay** → **Suggest ratio**: oran, kat, pastal boyu ve kumaş ihtiyacı canlı; fleece stoğu yetmiyor (kırmızı) | Pastal planı birkaç bedeni tek seferde keser; kumaş ihtiyacı ve fire önceden görülür. |
+| 7 | **Cutting** | LAY-0002 (XL tişört) → **Complete lay**: top sonu "2" m depoya döner, fire canlı → **Cutting ticket PDF** | Kesim tek işlemde kaydedilir; kesimhaneye demet numaralı föy verilir. |
+| 8 | **Sewing** | Bant kartları (çıktı / hedef, verim), 7 günlük grafik → kesimden bekleyenler için **Receive all on line** → **Enter daily output**: **Fill what is left**, ret nedeni | Bir günün tüm üretimi tek tabloda girilir; verim standart dakikadan hesaplanır. |
+| 9 | **Quality Control** | **Inspect selected**: AQL örneklemi, hata sayaçları, GEÇTİ/KALDI | ISO 2859-1 örneklem planı ve hata Pareto'su. |
+| 10 | **Inventory & Warehouses** | "Needs attention" görünümü, bir malzemenin rulo ve hareketleri, **Start count** → **Counted = expected** → bir satırı değiştir → **Save & post** | Stok sayımı farkları tek tıkla düzeltmeye dönüşür; her hareketin kaynağı izlenir. |
+| 11 | **Costing** | Plan–gerçekleşen tablosu, sapma renkleri, iş emri kırılımı → **Post actual costs** | Her iş emrinin maliyeti planla karşılaştırılır; marj öngörülür. |
+| 12 | **Shipments** | **Prepare shipment** → koli sayısı → çeki listesi PDF'i | Sevkiyat, paketleme ve belge tek diyalogda. |
+| 13 | **Activity History / Reports** | Yapılan işlemlerin kullanıcıyla kaydı, PDF/Excel dışa aktarım | Her işlem izlenebilir ve raporlanabilir. |
+
+## Demo verisinde neler hazır
+
+- **Siparişler:** DEMO-SO-500 (sevk edilmiş temel akış), DEMO-SO-NORD-01 (müşteri kumaşıyla fason tişört),
+  DEMO-SO-SWEAT-03 (beden × renk tablosuyla girilmiş sweatshirt), DEMO-SO-POLO-02 (taslak).
+- **Kesim:** LAY-0001 (Nordwear M + L, kesildi, top sonu iade edildi), LAY-0002 (XL, planlı, kumaş rezerve),
+  LAY-0003 (siyah sweatshirt S–XL, kesildi; pastal reçeteden verimli). Heather grey sweatshirt pastala hazır ama
+  fleece yetmiyor.
+- **Dikim:** iki bant (LINE-1 tişört, LINE-2 örme üst giyim), dört günlük çıktı, kesimden bekleyen iki parti.
+- **Stok:** minimum seviyeler (boyun etiketi ve poşet minimumun altında; fleece ve ribana açık iş emirlerine
+  yetmiyor, satın alma önerisi var), kaydedilmiş bir ay sonu sayımı (CNT-0001: 12 etiket eksik, ribana 1,8 m fazla).
+- **Kalite ve sevkiyat:** denetim bekleyen iki dikim partisi, sevke hazır bir sipariş ve taslak bir sevkiyat.
+- **Maliyet:** tüm iş emirlerinin planı; kesimi ve dikimi biten işlerin malzeme ve işçilik maliyeti kayıtlı.
+
+## Olası sorular
+
+- **Veriler nerede?** Yerel SQLite dosyasında; çok kullanıcılı sunucu kurulumu "gelecek çalışma" olarak
+  planlandı.
+- **Yanlış giriş olursa?** Her işlem tek transaction'dır; kural ihlalinde hiçbir şey kaydedilmez ve kullanıcıya
+  neden gösterilir (ör. sayım sırasında hareket gören rulo, rezervin altına düşen sayım).
+- **Fire nasıl hesaplanıyor?** Kesimde net tüketim reçeteye eşit tutulur; fazlası fire olarak kaydedilir, top
+  sonları depoya döner.
+- **Verim nasıl hesaplanıyor?** Çıktı × standart dakika (SAM) ÷ (operatör × çalışma dakikası).
