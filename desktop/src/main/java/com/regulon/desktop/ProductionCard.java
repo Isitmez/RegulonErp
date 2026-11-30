@@ -292,31 +292,18 @@ final class ProductionCard {
     private void inspect(Data d) {
         var ready = d.sewing().stream().filter(r -> r.completedQuantity() > d.inspectedFrom(r.id())).toList();
         if (ready.isEmpty()) return;
-        var warehouses = new ArrayList<>(d.warehouses().stream().filter(w -> !d.owners().containsKey(w.id())).toList());
-        if (warehouses.isEmpty()) warehouses.addAll(d.warehouses());
-        app.run(() -> app.backend().numbering().next(app.session(), DocumentType.INSPECTION), number -> {
-            var first = ready.getFirst();
-            new EntryForm(app.window(), "Quality inspection").text("number", "Inspection number", number)
-                    .pick("sewing", "Sewing record", ready, r -> r.sewingNumber() + " · " + Display.number(r.completedQuantity() - d.inspectedFrom(r.id())) + " pcs to inspect")
-                    .pick("warehouse", "Finished goods warehouse", warehouses, Warehouse::name)
-                    .text("quantity", "Pieces to inspect", Long.toString(first.completedQuantity() - d.inspectedFrom(first.id()))).show().ifPresent(v -> {
-                        try { String n = v.text("number"); long sewing = v.choice("sewing", SewingRecord.class).id(); long warehouse = v.choice("warehouse", Warehouse.class).id(); long q = v.whole("quantity");
-                            run(() -> app.backend().quality().createInspection(app.session(), n, sewing, warehouse, q), "Inspection " + n + " created."); }
-                        catch (RuntimeException invalid) { app.showNotice("Choose the sewing record and warehouse, and enter whole pieces."); }
-                    });
-        });
+        var item = d.item(); var record = ready.getFirst();
+        new InspectionDialog(app).inspect(new com.regulon.quality.domain.QualityWork.ToInspect(record.id(), record.sewingNumber(), d.production().id(),
+                d.production().productionNumber(), item.productId(), item.productCode(), item.productName(), item.sku(), item.size(), item.colour(),
+                record.completedQuantity() - d.inspectedFrom(record.id())), () -> refresh(d.production().id()));
     }
 
     private void decide(Data d) {
         var open = d.inspections().stream().filter(i -> i.pendingQuantity() > 0).toList();
         if (open.isEmpty()) return;
-        new EntryForm(app.window(), "Quality decision").pick("inspection", "Inspection", open, i -> i.inspectionNumber() + " · " + Display.number(i.pendingQuantity()) + " pcs pending")
-                .text("accepted", "Accepted pieces", Long.toString(open.getFirst().pendingQuantity())).text("rejected", "Rejected pieces", "0")
-                .text("reason", "Rejection reason (if any)", "").show().ifPresent(v -> {
-                    try { long inspection = v.choice("inspection", QualityInspection.class).id(); long ok = v.whole("accepted"), rejected = v.whole("rejected"); String reason = v.text("reason"); String key = UUID.randomUUID().toString();
-                        run(() -> app.backend().quality().decide(app.session(), key, inspection, ok, rejected, reason.isBlank() ? null : reason), "Quality decision recorded."); }
-                    catch (RuntimeException invalid) { app.showNotice("Enter whole pieces."); }
-                });
+        var item = d.item();
+        new InspectionDialog(app).record(new com.regulon.quality.domain.QualityWork.OpenInspection(open.getFirst(), d.production().productionNumber(), item.productId(),
+                item.productCode(), item.productName(), item.sku(), item.size(), item.colour()), () -> refresh(d.production().id()));
     }
 
     // ------------------------------------------------------------------ helpers
