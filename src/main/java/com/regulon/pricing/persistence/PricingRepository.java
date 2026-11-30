@@ -187,6 +187,16 @@ public final class PricingRepository {
 
     public record OrderInPeriod(long id, String status) { }
 
+    /** A non-cancelled order created in a period with its customer and creation day (UTC). */
+    public record PeriodOrder(long id, String status, long customerId, String customer, LocalDate created) { }
+
+    public List<PeriodOrder> periodOrders(Connection c, LocalDate from, LocalDate to) throws SQLException {
+        return Sql.list(c, """
+                SELECT o.id, o.status, o.customer_id, cu.name, substr(o.created_at,1,10) FROM customer_orders o JOIN customers cu ON cu.id=o.customer_id
+                WHERE substr(o.created_at,1,10) BETWEEN ? AND ? AND o.status<>'CANCELLED' ORDER BY o.id LIMIT 5000""",
+                r -> new PeriodOrder(r.getLong(1), r.getString(2), r.getLong(3), r.getString(4), LocalDate.parse(r.getString(5))), from, to);
+    }
+
     public List<OrderInPeriod> ordersCreated(Connection c, LocalDate from, LocalDate to) throws SQLException {
         return Sql.list(c, """
                 SELECT id, status FROM customer_orders WHERE substr(created_at,1,10) BETWEEN ? AND ? AND status<>'CANCELLED'

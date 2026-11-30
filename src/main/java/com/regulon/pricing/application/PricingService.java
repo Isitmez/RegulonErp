@@ -215,6 +215,66 @@ public final class PricingService {
         });
     }
 
+    /**
+     * Sales of a period: orders created in it (not cancelled) at their line prices in TRY, per chart bucket, customer and
+     * product; drafts are counted as the pipeline only. Margins use the lines that have a cost.
+     */
+    public com.regulon.reporting.domain.SalesReport salesReport(Session session, java.time.LocalDate from, java.time.LocalDate to) {
+        if (from == null || to == null || to.isBefore(from) || to.toEpochDay() - from.toEpochDay() > 3660) invalid("Choose a valid period of up to ten years");
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS);
+            var buckets = com.regulon.reporting.domain.ReportPeriods.buckets(from, to);
+            long[][] points = new long[buckets.size()][3];
+            record Sum(long orders, long pieces, long revenue, long costedRevenue, long cost) {
+                Sum plus(long o, long p, long r, long cr, long c) { return new Sum(orders + o, pieces + p, Money.add(revenue, r), Money.add(costedRevenue, cr), Money.add(cost, c)); }
+            }
+            var customers = new LinkedHashMap<Long, Sum>(); var customerNames = new java.util.HashMap<Long, String>();
+            var products = new LinkedHashMap<Long, Sum>();
+            Sum total = new Sum(0, 0, 0, 0, 0); int drafts = 0; long pipeline = 0;
+            for (var order : repository.periodOrders(c, from, to)) {
+                var profit = engine.orderProfit(c, order.id());
+                if (order.status().equals("DRAFT")) {
+                    drafts++;
+                    for (var line : profit.lines()) if (line.revenueBaseMinor() != null) pipeline = Money.add(pipeline, line.revenueBaseMinor());
+                    continue;
+                }
+                long pieces = 0, revenue = 0, costedRevenue = 0, cost = 0;
+                for (var line : profit.lines()) {
+                    pieces += line.quantity();
+                    if (line.revenueBaseMinor() == null) continue;
+                    revenue = Money.add(revenue, line.revenueBaseMinor());
+                    long lineCostedRevenue = line.costBaseMinor() == null ? 0 : line.revenueBaseMinor(), lineCost = line.costBaseMinor() == null ? 0 : line.costBaseMinor();
+                    costedRevenue = Money.add(costedRevenue, lineCostedRevenue); cost = Money.add(cost, lineCost);
+                    long product = repository.variant(c, line.variantId()).orElseThrow().productId();
+                    products.merge(product, new Sum(0, line.quantity(), line.revenueBaseMinor(), lineCostedRevenue, lineCost),
+                            (a, b) -> a.plus(0, b.pieces(), b.revenue(), b.costedRevenue(), b.cost()));
+                }
+                total = total.plus(1, pieces, revenue, costedRevenue, cost);
+                customerNames.put(order.customerId(), order.customer());
+                customers.merge(order.customerId(), new Sum(1, pieces, revenue, costedRevenue, cost), (a, b) -> a.plus(1, b.pieces(), b.revenue(), b.costedRevenue(), b.cost()));
+                int index = com.regulon.reporting.domain.ReportPeriods.index(buckets, order.created());
+                if (index >= 0) { points[index][0] = Money.add(points[index][0], revenue); points[index][1]++; points[index][2] += pieces; }
+            }
+            var trend = new ArrayList<com.regulon.reporting.domain.SalesReport.Point>();
+            for (int i = 0; i < buckets.size(); i++) {
+                var b = buckets.get(i);
+                trend.add(new com.regulon.reporting.domain.SalesReport.Point(b.label(), b.start(), b.end(), points[i][0], (int) points[i][1], points[i][2]));
+            }
+            var customerList = new ArrayList<com.regulon.reporting.domain.SalesReport.Customer>();
+            customers.forEach((id, s) -> customerList.add(new com.regulon.reporting.domain.SalesReport.Customer(id, customerNames.get(id), (int) s.orders(), s.pieces(), s.revenue(),
+                    Money.marginBp(s.costedRevenue(), s.cost()))));
+            customerList.sort(java.util.Comparator.comparingLong(com.regulon.reporting.domain.SalesReport.Customer::revenueMinor).reversed());
+            var productList = new ArrayList<com.regulon.reporting.domain.SalesReport.Product>();
+            for (var entry : products.entrySet()) {
+                var name = repository.product(c, entry.getKey()).orElseThrow(); var s = entry.getValue();
+                productList.add(new com.regulon.reporting.domain.SalesReport.Product(entry.getKey(), name.code(), name.name(), s.pieces(), s.revenue(), Money.marginBp(s.costedRevenue(), s.cost())));
+            }
+            productList.sort(java.util.Comparator.comparingLong(com.regulon.reporting.domain.SalesReport.Product::revenueMinor).reversed());
+            return new com.regulon.reporting.domain.SalesReport(from, to, (int) total.orders(), total.pieces(), total.revenue(), total.costedRevenue(), total.cost(),
+                    Money.marginBp(total.costedRevenue(), total.cost()), drafts, pipeline, trend, customerList, productList);
+        });
+    }
+
     // ------------------------------------------------------------------ orders and production
 
     public OrderProfit orderProfit(Session session, long orderId) {
