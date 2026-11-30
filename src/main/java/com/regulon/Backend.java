@@ -111,7 +111,7 @@ public final class Backend {
         orders = new OrderService(transactions, authorization, orderRepository,
                 customerRepository, variantRepository);
         boms = new BomService(transactions, authorization, bomRepository,
-                variantRepository, materialRepository);
+                variantRepository, materialRepository, new ProductRepository(), productSpecRepository);
         requirements = new MaterialRequirementsService(transactions, authorization,
                 orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository);
         purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting);
