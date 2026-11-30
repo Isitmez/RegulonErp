@@ -45,7 +45,7 @@ final class ModuleScreens {
     }
     void show(String name) {
         switch (name) {
-            case "Material Requirements" -> requirements(); case "Purchasing" -> purchasing(); case "Cutting" -> cutting();
+            case "Material Requirements" -> requirements(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> cutting();
             case "Sewing" -> sewing(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> costing();
             case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
             default -> throw new IllegalArgumentException("Unknown module");
@@ -206,85 +206,6 @@ final class ModuleScreens {
         });
     }
 
-    private record PurchaseRow(PurchaseOrder order, String supplier, com.regulon.pricing.domain.PurchaseValuation value) { }
-    private void purchasing() {
-        var content = app.page("Purchasing", "Purchase orders, material lines and warehouse receipts.");
-        app.run(() -> {
-            var rows = new ArrayList<PurchaseRow>(); for (var order : all((limit, offset) -> b.purchasing().list(s, limit, offset)))
-                rows.add(new PurchaseRow(order, b.suppliers().get(s, order.supplierId()).name(), b.purchasing().valuation(s, order.id()))); return rows;
-        }, rows -> {
-            var list = table(rows, col("Purchase order no.", r -> r.order().orderNumber()), col("Supplier", PurchaseRow::supplier), col("Status", r -> Display.status(r.order().status())), col("Line", r -> "" + r.order().lines().size()),
-                    col("Currency", r -> r.value().currency()), col("Total", r -> r.value().unitPrices().isEmpty() ? "Not priced" : Display.money(r.value().totalMinor(), r.value().currency())),
-                    col("Total (TRY)", r -> r.value().unitPrices().isEmpty() ? "—" : Display.lira(r.value().totalBaseMinor())),
-                    col("Rate", r -> r.value().currency().equals("TRY") ? "—" : Display.rate(r.value().rateMicros()) + (r.value().rateLocked() ? " (locked)" : " (today)")));
-            var detail = new VBox(12);
-            list.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
-                detail.getChildren().clear(); if (row == null) return;
-                app.run(() -> {
-                    var names = new HashMap<Long, String>(); for (var line : row.order().lines()) names.put(line.materialId(), b.materials().get(s, line.materialId()).name()); return names;
-                }, names -> detail.getChildren().setAll(panel("Material lines", table(row.order().lines(), col("Material", l -> names.get(l.materialId())), col("Order", l -> Display.quantity(l.quantity())), col("Received", l -> Display.quantity(l.receivedQuantity())),
-                        col("Unit price", l -> row.value().unitPrices().containsKey(l.id()) ? Display.money(row.value().unitPrices().get(l.id()), row.value().currency()) : "—"),
-                        col("Line total", l -> row.value().unitPrices().containsKey(l.id()) ? Display.money(com.regulon.pricing.domain.Money.lineTotal(l.quantity(), row.value().unitPrices().get(l.id())), row.value().currency()) : "—")),
-                        note("Unit prices are per metre, kilogram or piece in the order currency. The rate is locked when the order is placed; receipts update the material cost in TRY."))));
-            });
-            content.getChildren().addAll(tools(action("+ Create purchase order", Permission.MANAGE_PURCHASING, this::createPurchase),
-                    selected("Add line", Permission.MANAGE_PURCHASING, list, r -> r.order().status() == PurchaseStatus.DRAFT, r -> addPurchaseLine(r.order())),
-                    selected("Prices & currency", Permission.MANAGE_PURCHASING, list, r -> r.order().status() == PurchaseStatus.DRAFT, this::purchasePrices),
-                    selected("Place order", Permission.MANAGE_PURCHASING, list, r -> load(() -> b.purchasing().placeOrder(s, r.order().id()), () -> app.navigate("Purchasing"))),
-                    selected("Receive goods", Permission.MANAGE_PURCHASING, list, r -> receivePurchase(r.order())),
-                    selected("Cancel", Permission.MANAGE_PURCHASING, list, r -> load(() -> b.purchasing().cancel(s, r.order().id()), () -> app.navigate("Purchasing")))), panel("Purchase orders", list), detail);
-        });
-    }
-    private void createPurchase() {
-        app.run(() -> new PurchaseOptions(all((limit, offset) -> b.suppliers().list(s, limit, offset)), b.currencies().currencies(s), b.numbering().next(s, DocumentType.PURCHASE)), options -> edit(form("Create purchase order").text("number", "Purchase order number", options.number())
-                .pick("supplier", "Supplier", options.suppliers(), Supplier::name).pick("currency", "Currency", options.currencies(), c -> c.code() + " · " + c.name()), data -> {
-            String number = data.text("number"); long supplier = data.choice("supplier", Supplier.class).id(); String currency = data.choice("currency", com.regulon.pricing.domain.Currency.class).code();
-            load(() -> b.purchasing().create(s, number, supplier, currency), () -> app.navigate("Purchasing"));
-        }));
-    }
-    private void addPurchaseLine(PurchaseOrder order) {
-        app.run(this::materials, materials -> edit(form("Add material to purchase order").pick("material", "Material", materials, m -> m.name() + " · " + Display.unit(m.unit())).text("quantity", "Quantity (material unit)", "1")
-                .text("price", "Unit price in order currency (optional)", ""), data -> {
-            long material = data.choice("material", Material.class).id(), quantity = data.fixed("quantity"); Long price = Display.minor(data.text("price"));
-            load(() -> price == null ? b.purchasing().addLine(s, order.id(), material, quantity) : b.purchasing().addLine(s, order.id(), material, quantity, price), () -> app.navigate("Purchasing"));
-        }));
-    }
-    private record PurchaseOptions(List<Supplier> suppliers, List<com.regulon.pricing.domain.Currency> currencies, String number) { }
-    private record PriceOptions(List<com.regulon.pricing.domain.Currency> currencies, Map<Long, Material> materials) { }
-    private static String perUnit(Material material) { return Display.unit(material.unit()).toLowerCase(Locale.ROOT).replaceAll("s$", ""); }
-    private void purchasePrices(PurchaseRow row) {
-        app.run(() -> {
-            var names = new HashMap<Long, Material>(); for (var line : row.order().lines()) names.put(line.id(), b.materials().get(s, line.materialId()));
-            return new PriceOptions(b.currencies().currencies(s), names);
-        }, options -> {
-            var currencies = new ArrayList<>(options.currencies()); currencies.sort(Comparator.comparing(c -> !c.code().equals(row.value().currency())));
-            var f = form("Prices - " + row.order().orderNumber()).pick("currency", "Order currency", currencies, c -> c.code() + " · " + c.name())
-                    .note("Unit price per metre, kilogram or piece. Leave blank to keep a line unpriced.");
-            for (var line : row.order().lines()) { var material = options.materials().get(line.id());
-                f.text("p-" + line.id(), material.name() + " · per " + perUnit(material), Display.amountText(row.value().unitPrices().get(line.id()))); }
-            edit(f, data -> {
-                String currency = data.choice("currency", com.regulon.pricing.domain.Currency.class).code(); var prices = new LinkedHashMap<Long, Long>();
-                for (var line : row.order().lines()) { Long price = Display.minor(data.text("p-" + line.id())); if (price != null) prices.put(line.id(), price); }
-                load(() -> { b.purchasing().setCurrency(s, row.order().id(), currency); prices.forEach((line, price) -> b.purchasing().setLinePrice(s, row.order().id(), line, price)); return true; },
-                        () -> app.navigate("Purchasing"));
-            });
-        });
-    }
-    private void receivePurchase(PurchaseOrder order) {
-        app.run(() -> {
-            var names = new HashMap<Long, Material>(); for (var line : order.lines()) names.put(line.id(), b.materials().get(s, line.materialId())); return new ReceiptOptions(warehouses(), names);
-        }, options -> {
-            var f = form("Receive goods - " + order.orderNumber()).pick("warehouse", "Warehouse", options.warehouses(), Warehouse::name).note("Enter the quantity received for each material. Leave unreceived items at 0.");
-            for (var line : order.lines()) { var material = options.materials().get(line.id()); f.text("q-" + line.id(), material.name() + " (" + Display.unit(material.unit()) + ")", "0").text("l-" + line.id(), "Lot code", "").text("r-" + line.id(), "Roll code", ""); }
-            edit(f, data -> {
-                long warehouse = data.choice("warehouse", Warehouse.class).id(); var input = new ArrayList<ReceiptLineInput>();
-                for (var line : order.lines()) { long quantity = data.fixed("q-" + line.id()); if (quantity > 0) input.add(new ReceiptLineInput(line.id(), data.text("l-" + line.id()), data.text("r-" + line.id()), quantity)); }
-                String key = operation(); load(() -> b.purchasing().receive(s, order.id(), key, warehouse, input), () -> app.navigate("Purchasing"));
-            });
-        });
-    }
-    private record ReceiptOptions(List<Warehouse> warehouses, Map<Long, Material> materials) { }
-
     void receiveStock(Warehouse warehouse) {
         app.run(this::materials, options -> edit(form("Warehouse material receipt - " + warehouse.name()).pick("material", "Material", options, m -> m.name() + " · " + Display.unit(m.unit()))
                 .text("lot", "Lot code", "").text("roll", "Roll code", "").text("quantity", "Quantity (material unit)", "1"), data -> {
@@ -373,22 +294,6 @@ final class ModuleScreens {
         }));
     }
 
-    private record InspectionOptions(List<SewingRecord> sewing, List<Warehouse> warehouses, String number) { }
-    private void quality() {
-        productionScope("Quality Control", "Inspection records, acceptance decisions and finished goods ready for shipment.", (body, production) -> app.run(() -> all((limit, offset) -> b.quality().list(s, production.id(), limit, offset)), rows -> {
-            var list = table(rows, col("Inspection", QualityInspection::inspectionNumber), col("Inspected", r -> Display.number(r.inspectedQuantity())), col("Accepted", r -> Display.number(r.acceptedQuantity())), col("Rejected", r -> Display.number(r.rejectedQuantity())), col("Pending", r -> Display.number(r.pendingQuantity())));
-            body.getChildren().setAll(tools(action("+ Create inspection", Permission.MANAGE_QUALITY, () -> app.run(() -> new InspectionOptions(all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)), warehouses(), b.numbering().next(s, DocumentType.INSPECTION)), choices -> {
-                edit(form("Quality inspection").text("number", "Inspection no.", choices.number()).pick("sewing", "Sewing record", choices.sewing(), SewingRecord::sewingNumber).pick("warehouse", "Finished goods warehouse", choices.warehouses(), Warehouse::name).text("quantity", "To inspect (units)", "1"), data -> {
-                    String number = data.text("number"); long sewing = data.choice("sewing", SewingRecord.class).id(), warehouse = data.choice("warehouse", Warehouse.class).id(), quantity = data.whole("quantity");
-                    load(() -> b.quality().createInspection(s, number, sewing, warehouse, quantity), () -> app.navigate("Quality Control"));
-                });
-            })), selected("Record decision", Permission.MANAGE_QUALITY, list, row -> row.pendingQuantity() > 0, row -> edit(form("Quality decision").note(row.pendingQuantity() + " units awaiting a decision.").text("accepted", "Accepted (units)", "0").text("rejected", "Rejected (units)", "0").text("reason", "Rejection reason", ""), data -> {
-                long accepted = data.whole("accepted"), rejected = data.whole("rejected"); String reason = data.text("reason"), key = operation();
-                load(() -> b.quality().decide(s, key, row.id(), accepted, rejected, reason), () -> app.navigate("Quality Control"));
-            }))), panel("Quality inspections", list), note("Only accepted and available finished goods can be added to shipments."));
-        }));
-    }
-
     private void costing() {
         productionScope("Costing", "Recorded material and operation costs; amounts are in Turkish lira.", (body, production) -> app.run(() -> b.costing().productionSummary(s, production.id()), summary -> {
             var estimate = label(summary.estimateRecorded() ? Display.money(summary.estimatedTotalMinor()) : "Not recorded", "metric-value");
@@ -420,28 +325,6 @@ final class ModuleScreens {
     }
 
     private record CostOptions(Map<Long, Material> materials, Map<Long, Long> suggested) { }
-
-    private void shipments() {
-        var content = app.page("Shipments", "Draft shipments and posted dispatch records. Only quality-approved stock is used.");
-        app.run(() -> all((limit, offset) -> b.shipments().list(s, null, limit, offset)), rows -> {
-            var list = table(rows, col("Shipment no.", Shipment::shipmentNumber), col("Status", r -> Display.status(r.status())), col("Quantity", r -> Display.number(r.items().stream().mapToLong(i -> i.quantity()).sum())), col("Posted (UTC)", r -> r.postedAt() == null ? "—" : r.postedAt()));
-            var details = new VBox(12);
-            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> { details.getChildren().clear(); if (selected != null) details.getChildren().add(panel("Shipment lines", table(selected.items(), col("Line", r -> "" + r.id()), col("Finished stock", r -> "" + r.finishedStockId()), col("Quantity", r -> Display.number(r.quantity()))))); });
-            content.getChildren().addAll(tools(action("+ New shipment", Permission.MANAGE_SHIPMENTS, () -> app.run(() -> Map.entry(orders(), b.numbering().next(s, DocumentType.SHIPMENT)), loaded -> edit(form("Create shipment").text("number", "Shipment no.", loaded.getValue()).pick("order", "Order", loaded.getKey(), CustomerOrder::orderNumber), data -> {
-                String number = data.text("number"); long order = data.choice("order", CustomerOrder.class).id(); load(() -> b.shipments().create(s, number, order), () -> app.navigate("Shipments"));
-            }))), selected("Add finished goods", Permission.MANAGE_SHIPMENTS, list, this::addShipmentItem),
-                    selected("Post shipment", Permission.MANAGE_SHIPMENTS, list, row -> row.status() == ShipmentStatus.DRAFT && !row.items().isEmpty(), row -> { String key = operation(); load(() -> b.shipments().post(s, key, row.id()), () -> app.navigate("Shipments")); }),
-                    selected("Cancel draft", Permission.MANAGE_SHIPMENTS, list, row -> row.status() == ShipmentStatus.DRAFT, row -> load(() -> b.shipments().cancel(s, row.id()), () -> app.navigate("Shipments")))), panel("Shipment records", list), details,
-                    note("A posted dispatch does not confirm delivery to the recipient. Draft shipments do not reserve stock."));
-        });
-    }
-    private void addShipmentItem(Shipment shipment) {
-        app.run(() -> all((limit, offset) -> b.shipments().availableStock(s, shipment.orderId(), limit, offset)), stock -> edit(form("Add finished goods to shipment")
-                .pick("stock", "Approved finished stock", stock, row -> "Production " + row.productionOrderId() + " - Variant " + row.variantId() + " · " + row.availableQuantity() + " units")
-                .text("quantity", "To ship (units)", "1"), data -> {
-            long selected = data.choice("stock", com.regulon.shipment.domain.FinishedStock.class).id(), quantity = data.whole("quantity"); load(() -> b.shipments().addItem(s, shipment.id(), selected, quantity), () -> app.navigate("Shipments"));
-        }));
-    }
 
     private void reports() {
         productionScope("Reports", "Production stages, material traceability and lot/roll consumption.", (body, production) -> app.run(() -> b.reports().productionOverview(s, production.id()), overview -> {
