@@ -51,4 +51,14 @@ class DisplayTextileTest {
         assertEquals("Organic cotton", Display.label(Fiber.ORGANIC_COTTON));
         assertEquals("—", Display.label(null));
     }
+
+    @Test
+    void thousandthsParseUpToThreeDecimals() {
+        assertEquals(1_250L, Display.thousandths("1,25"));
+        assertEquals(3_000L, Display.thousandths("3"));
+        assertEquals(50L, Display.thousandths("0.05"));
+        assertNull(Display.thousandths(" "));
+        assertThrows(IllegalArgumentException.class, () -> Display.thousandths("1.2345"));
+        assertThrows(IllegalArgumentException.class, () -> Display.thousandths("0"));
+    }
 }
