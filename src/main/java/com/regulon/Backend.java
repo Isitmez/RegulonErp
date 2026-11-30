@@ -76,6 +76,8 @@ public final class Backend {
     private final ReportingService reports;
     private final BackupService backups;
     private final com.regulon.masterdata.application.ReferenceDataService referenceData;
+    private final com.regulon.pricing.application.CurrencyService currencies;
+    private final com.regulon.pricing.application.PricingService pricing;
 
     private Backend(TransactionManager transactions,SqliteConnectionFactory connections) {
         this.transactions = transactions;
@@ -89,6 +91,10 @@ public final class Backend {
         fulfillment = new com.regulon.fulfillment.application.FulfillmentService(transactions,authorization,new com.regulon.fulfillment.persistence.FulfillmentRepository());
         collections = new com.regulon.collections.application.CollectionService(transactions,authorization,new com.regulon.collections.persistence.CollectionRepository());
         auth = new AuthService(transactions, securityRepository, new PasswordHasher(), authorization, clock);
+        var pricingRepository = new com.regulon.pricing.persistence.PricingRepository();
+        var pricingEngine = new com.regulon.pricing.application.PricingEngine(pricingRepository, java.time.Clock.systemDefaultZone());
+        currencies = new com.regulon.pricing.application.CurrencyService(transactions, authorization, pricingRepository, pricingEngine);
+        pricing = new com.regulon.pricing.application.PricingService(transactions, authorization, pricingRepository, pricingEngine);
         var referenceRepository = new com.regulon.masterdata.persistence.ReferenceDataRepository();
         referenceData = new com.regulon.masterdata.application.ReferenceDataService(transactions, authorization, referenceRepository);
         var materialSpecRepository = new com.regulon.inventory.persistence.MaterialSpecRepository();
@@ -101,7 +107,7 @@ public final class Backend {
         suppliers = new SupplierService(transactions, authorization, new SupplierRepository());
         products = new ProductService(transactions, authorization, new ProductRepository(), variantRepository,
                 productSpecRepository, materialSpecRepository, referenceRepository);
-        materials = new MaterialService(transactions, authorization, materialRepository, materialSpecRepository);
+        materials = new MaterialService(transactions, authorization, materialRepository, materialSpecRepository, referenceRepository);
         warehouses = new WarehouseService(transactions, authorization, warehouseRepository);
         var stockRepository = new StockRepository();
         var stockPosting = new StockPosting(stockRepository);
@@ -109,12 +115,13 @@ public final class Backend {
         var orderRepository = new OrderRepository();
         var bomRepository = new BomRepository();
         orders = new OrderService(transactions, authorization, orderRepository,
-                customerRepository, variantRepository);
+                customerRepository, variantRepository, pricingEngine);
         boms = new BomService(transactions, authorization, bomRepository,
                 variantRepository, materialRepository, new ProductRepository(), productSpecRepository);
         requirements = new MaterialRequirementsService(transactions, authorization,
                 orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository);
-        purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting);
+        purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting,
+                pricingRepository, pricingEngine);
         var productionRepository = new ProductionRepository();
         production = new ProductionService(transactions, authorization, productionRepository, orderRepository, bomRepository);
         cutting = new CuttingService(transactions, authorization, new CuttingRepository(),
@@ -164,4 +171,6 @@ public final class Backend {
     public ReportingService reports() { return reports; }
     public BackupService backups() { return backups; }
     public com.regulon.masterdata.application.ReferenceDataService referenceData() { return referenceData; }
+    public com.regulon.pricing.application.CurrencyService currencies() { return currencies; }
+    public com.regulon.pricing.application.PricingService pricing() { return pricing; }
 }

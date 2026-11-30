@@ -25,6 +25,10 @@ public final class PurchaseRepository {
         return Sql.exists(c, "SELECT 1 FROM warehouses WHERE id=?", id);
     }
 
+    public Optional<Long> warehouseOwner(Connection c, long id) throws SQLException {
+        return Sql.one(c, "SELECT customer_id FROM warehouse_owners WHERE warehouse_id=?", r -> r.getLong(1), id);
+    }
+
     public Optional<MaterialUnit> materialUnit(Connection c, long id) throws SQLException {
         return Sql.one(c, "SELECT unit FROM materials WHERE id=?", r -> MaterialUnit.valueOf(r.getString(1)), id);
     }

@@ -49,6 +49,25 @@ public final class MaterialSpecRepository {
                     spec.materialId(), entry.getKey(), entry.getValue());
     }
 
+    // ------------------------------------------------------------------ palette colour links
+
+    public Optional<Long> color(Connection c, long materialId) throws SQLException {
+        return Sql.one(c, "SELECT color_id FROM material_colors WHERE material_id=?", r -> r.getLong(1), materialId);
+    }
+
+    /** Material id → palette colour id. */
+    public Map<Long, Long> colors(Connection c) throws SQLException {
+        var result = new LinkedHashMap<Long, Long>();
+        for (var row : Sql.list(c, "SELECT material_id, color_id FROM material_colors ORDER BY material_id",
+                r -> new long[]{r.getLong(1), r.getLong(2)})) result.put(row[0], row[1]);
+        return Map.copyOf(result);
+    }
+
+    public void setColor(Connection c, long materialId, Long colorId) throws SQLException {
+        Sql.update(c, "DELETE FROM material_colors WHERE material_id=?", materialId);
+        if (colorId != null) Sql.update(c, "INSERT INTO material_colors(material_id, color_id) VALUES (?, ?)", materialId, colorId);
+    }
+
     private record Part(long materialId, Fiber fiber, int percent) { }
 
     private static Map<Long, Map<Fiber, Integer>> compositions(Connection c, Long materialId) throws SQLException {

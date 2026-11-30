@@ -35,6 +35,8 @@ public final class TransferService {
             var source=stock.findLot(c,sourceLotId).orElseThrow(()->missing("Source stock lot"));
             if(source.warehouseId()==destinationWarehouseId)throw rule("Source and destination warehouses must differ");
             if(!stock.warehouseExists(c,destinationWarehouseId))throw missing("Destination warehouse");
+            if(!java.util.Objects.equals(stock.warehouseOwner(c,source.warehouseId()).orElse(null),stock.warehouseOwner(c,destinationWarehouseId).orElse(null)))
+                throw rule("Customer-owned stock can move only between that customer's warehouses");
             StockQuantities.forUnit(quantity,stock.materialUnit(c,source.materialId()).orElseThrow(()->missing("Material")));
             if(source.availableQuantity()<quantity)throw rule("Insufficient available source stock");
             var result=transfer(c,transfers.insert(c,number,sourceLotId,destinationWarehouseId,quantity,actor));

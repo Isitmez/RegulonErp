@@ -43,6 +43,44 @@ public final class WarehouseService {
         });
     }
 
+    /**
+     * Makes the warehouse a customer's own (supplied fabric) store, or a company warehouse again with {@code null}.
+     * Ownership can change only while the warehouse holds no stock.
+     */
+    public void setOwner(Session session, long warehouseId, Long customerId) {
+        id(warehouseId); if (customerId != null) id(customerId);
+        transactions.inTransaction(connection -> {
+            long actor = authorization.require(connection, session, Permission.MANAGE_WAREHOUSES);
+            var warehouse = repository.find(connection, warehouseId).orElseThrow(() -> missing("Warehouse"));
+            if (customerId != null && !repository.customerExists(connection, customerId)) throw missing("Customer");
+            var current = repository.owner(connection, warehouseId);
+            if (java.util.Objects.equals(current.orElse(null), customerId)) return null;
+            if (repository.holdsStock(connection, warehouseId))
+                throw new com.regulon.common.domain.RegulonException(com.regulon.common.domain.ErrorCode.BUSINESS_RULE,
+                        "Warehouse ownership can change only while the warehouse holds no stock");
+            repository.setOwner(connection, warehouseId, customerId);
+            record(connection, actor, "Warehouses", "OWNER_SET", warehouse.code(), customerId == null ? "Company stock" : "Customer #" + customerId);
+            return null;
+        });
+    }
+
+    public java.util.Optional<Long> owner(Session session, long warehouseId) {
+        id(warehouseId);
+        return transactions.inTransaction(connection -> {
+            authorization.require(connection, session, Permission.READ_MASTER_DATA);
+            repository.find(connection, warehouseId).orElseThrow(() -> missing("Warehouse"));
+            return repository.owner(connection, warehouseId);
+        });
+    }
+
+    /** Warehouse id → customer id for customer-owned warehouses. */
+    public java.util.Map<Long, Long> owners(Session session) {
+        return transactions.inTransaction(connection -> {
+            authorization.require(connection, session, Permission.READ_MASTER_DATA);
+            return repository.owners(connection);
+        });
+    }
+
     public Warehouse get(Session session, long id) {
         id(id);
         return transactions.inTransaction(connection -> {

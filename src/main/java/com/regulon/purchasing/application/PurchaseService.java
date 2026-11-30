@@ -7,6 +7,11 @@ import com.regulon.inventory.application.StockPosting;
 import com.regulon.inventory.domain.MaterialUnit;
 import com.regulon.purchasing.domain.*;
 import com.regulon.purchasing.persistence.PurchaseRepository;
+import com.regulon.pricing.application.PricingEngine;
+import com.regulon.pricing.domain.Currency;
+import com.regulon.pricing.domain.Money;
+import com.regulon.pricing.domain.PurchaseValuation;
+import com.regulon.pricing.persistence.PricingRepository;
 import com.regulon.security.application.Authorization;
 import com.regulon.security.domain.Permission;
 import com.regulon.security.domain.Session;
@@ -25,10 +30,77 @@ public final class PurchaseService {
     private final Authorization authorization;
     private final PurchaseRepository purchases;
     private final StockPosting stock;
+    private final PricingRepository prices;
+    private final PricingEngine pricing;
 
-    public PurchaseService(TransactionManager transactions,Authorization authorization,PurchaseRepository purchases,StockPosting stock) {
+    public PurchaseService(TransactionManager transactions,Authorization authorization,PurchaseRepository purchases,StockPosting stock,
+                           PricingRepository prices,PricingEngine pricing) {
         this.transactions=Objects.requireNonNull(transactions);this.authorization=Objects.requireNonNull(authorization);
         this.purchases=Objects.requireNonNull(purchases);this.stock=Objects.requireNonNull(stock);
+        this.prices=Objects.requireNonNull(prices);this.pricing=Objects.requireNonNull(pricing);
+    }
+
+    /** Creates a draft purchase order priced in {@code currency}; the exchange rate is locked when it is placed. */
+    public PurchaseOrder create(Session session,String orderNumber,long supplierId,String currency) {
+        String number=code(orderNumber);id(supplierId);String code=Currency.code(currency);
+        return transactions.inTransaction(c->{
+            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);
+            if(!purchases.supplierExists(c,supplierId))throw missing("Supplier");
+            if(!prices.currencyExists(c,code))throw missing("Currency");
+            var order=order(c,purchases.insertOrder(c,number,supplierId,actor));
+            prices.savePurchaseTerms(c,order.id(),code,null);
+            record(c,actor,"Purchasing","CREATED",number,"Currency "+code);
+            return order;
+        });
+    }
+
+    public PurchaseValuation setCurrency(Session session,long orderId,String currency) {
+        id(orderId);String code=Currency.code(currency);
+        return transactions.inTransaction(c->{
+            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);var order=order(c,orderId);draft(order);
+            if(!prices.currencyExists(c,code))throw missing("Currency");
+            prices.savePurchaseTerms(c,orderId,code,null);record(c,actor,"Purchasing","CURRENCY_SET",order.orderNumber(),code);
+            return valuation(c,order);
+        });
+    }
+
+    /** Sets the unit price of a draft line, per base unit (metre, kilogram or piece) in the order currency. */
+    public PurchaseValuation setLinePrice(Session session,long orderId,long lineId,long unitPriceMinor) {
+        id(orderId);id(lineId);Money.amount(unitPriceMinor,"Unit price");
+        return transactions.inTransaction(c->{
+            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);var order=order(c,orderId);draft(order);line(order,lineId);
+            prices.savePurchasePrice(c,lineId,unitPriceMinor);
+            record(c,actor,"Purchasing","LINE_PRICED",order.orderNumber(),"Line #"+lineId+"; unit price (minor) "+unitPriceMinor);
+            return valuation(c,order);
+        });
+    }
+
+    /** Adds a priced line in one step. */
+    public PurchaseOrderLine addLine(Session session,long orderId,long materialId,long quantity,long unitPriceMinor) {
+        id(orderId);id(materialId);PurchaseValidation.quantity(quantity);Money.amount(unitPriceMinor,"Unit price");
+        return transactions.inTransaction(c->{
+            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);var order=order(c,orderId);draft(order);
+            materialQuantity(c,materialId,quantity);
+            long line=purchases.insertLine(c,orderId,materialId,quantity);prices.savePurchasePrice(c,line,unitPriceMinor);
+            record(c,actor,"Purchasing","LINE_ADDED","Purchase #"+orderId,"Line #"+line+"; quantity (thousandths) "+quantity+"; unit price (minor) "+unitPriceMinor);
+            return line(order(c,orderId),line);
+        });
+    }
+
+    public PurchaseValuation valuation(Session session,long orderId) {
+        id(orderId);
+        return transactions.inTransaction(c->{authorization.require(c,session,Permission.READ_OPERATIONS);return valuation(c,order(c,orderId));});
+    }
+
+    private PurchaseValuation valuation(Connection c,PurchaseOrder order)throws SQLException{
+        var terms=prices.purchaseTerms(c,order.id()).orElse(new PricingRepository.PurchaseTerms(Money.BASE,null));
+        var unitPrices=prices.purchasePrices(c,order.id());
+        boolean locked=terms.rateMicros()!=null;
+        Long rate=locked?terms.rateMicros():pricing.rate(c,terms.currency(),pricing.today()).orElse(null);
+        long total=0;
+        for(var line:order.lines()){Long price=unitPrices.get(line.id());if(price!=null)total=Money.add(total,Money.lineTotal(line.quantity(),price));}
+        boolean fully=!order.lines().isEmpty()&&order.lines().stream().allMatch(l->unitPrices.containsKey(l.id()));
+        return new PurchaseValuation(order.id(),terms.currency(),rate,locked,unitPrices,total,rate==null?null:Money.toBase(total,rate),fully);
     }
 
     public PurchaseOrder create(Session session,String orderNumber,long supplierId) {
@@ -62,7 +134,7 @@ public final class PurchaseService {
         id(orderId);id(lineId);
         transactions.inTransaction(c->{
             long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);PurchaseOrder order=order(c,orderId);draft(order);line(order,lineId);
-            purchases.removeLine(c,lineId);record(c,actor,"Purchasing","LINE_REMOVED",order.orderNumber(),"Line #"+lineId);return null;
+            prices.forgetPurchaseLine(c,lineId);purchases.removeLine(c,lineId);record(c,actor,"Purchasing","LINE_REMOVED",order.orderNumber(),"Line #"+lineId);return null;
         });
     }
 
@@ -71,6 +143,8 @@ public final class PurchaseService {
         return transactions.inTransaction(c->{
             long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);PurchaseOrder order=order(c,orderId);draft(order);
             if(order.lines().isEmpty())rule("An empty purchase order cannot be placed");
+            String currency=prices.purchaseTerms(c,orderId).map(PricingRepository.PurchaseTerms::currency).orElse(Money.BASE);
+            prices.savePurchaseTerms(c,orderId,currency,pricing.requireRate(c,currency,pricing.today()));
             purchases.status(c,orderId,PurchaseStatus.ORDERED);record(c,actor,"Purchasing","ORDERED",order.orderNumber(),"Purchase #"+orderId);return order(c,orderId);
         });
     }
@@ -96,16 +170,21 @@ public final class PurchaseService {
             PurchaseOrder order=order(c,orderId);
             if(order.status()!=PurchaseStatus.ORDERED&&order.status()!=PurchaseStatus.PARTIALLY_RECEIVED)rule("Purchase order is not open for receiving");
             if(!purchases.warehouseExists(c,warehouseId))throw missing("Warehouse");
+            if(purchases.warehouseOwner(c,warehouseId).isPresent())rule("A customer-owned warehouse holds only that customer's goods; record customer deliveries as stock receipts");
             // Validate every line before creating any receipt or stock movement.
             for(var input:lines){
                 var line=line(order,input.lineId());materialQuantity(c,line.materialId(),input.quantity());
                 if(input.quantity()>line.quantity()-line.receivedQuantity())rule("Receipt exceeds the remaining purchase quantity");
             }
             long receipt=purchases.insertReceipt(c,key,orderId,warehouseId,actor);
+            var unitPrices=prices.purchasePrices(c,orderId);var terms=prices.purchaseTerms(c,orderId);
             for(var input:lines){
                 var line=line(order,input.lineId());
                 long lot=stock.receipt(c,actor,"PO_RECEIPT:"+receipt+":"+line.id(),line.materialId(),warehouseId,input.lotCode(),input.rollCode(),input.quantity());
                 purchases.receiptLine(c,receipt,line.id(),lot,input.quantity());purchases.addReceived(c,line.id(),input.quantity());
+                Long price=unitPrices.get(line.id());
+                if(price!=null&&terms.isPresent()&&terms.get().rateMicros()!=null)
+                    pricing.recordPurchaseCost(c,line.materialId(),price,terms.get().rateMicros(),order.orderNumber());
             }
             boolean complete=purchases.lines(c,orderId).stream().allMatch(l->l.receivedQuantity()==l.quantity());
             purchases.status(c,orderId,complete?PurchaseStatus.RECEIVED:PurchaseStatus.PARTIALLY_RECEIVED);

@@ -75,6 +75,10 @@ public final class CuttingService {
             if (production.snapshot(c, batch.productionOrderId()).stream().noneMatch(m -> m.materialId() == lot.materialId())) {
                 throw rule("Allocated material is not in the production BOM snapshot");
             }
+            var owner = stock.warehouseOwner(c, lot.warehouseId());
+            if (owner.isPresent() && !owner.equals(stock.productionCustomer(c, batch.productionOrderId()))) {
+                throw rule("This lot is customer-owned fabric and can be cut only for that customer's orders");
+            }
             if (batch.allocations().stream().anyMatch(a -> a.lotId() == lotId)) {
                 throw duplicate("Lot is already allocated to this cutting batch");
             }
