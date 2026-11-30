@@ -10,7 +10,7 @@ Material quantities use integer thousandths of their base unit; garment quantiti
 
 ## Schema
 
-Current schema version: **15**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
+Current schema version: **18**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
 
 | Versions | Records |
 | --- | --- |
@@ -26,6 +26,9 @@ Current schema version: **15**. MigrationRunner validates contiguous versions, a
 | V013 | Quality defects: seeded defect catalogue (category, critical/major/minor), defects logged per inspection, AQL audits |
 | V014 | Shipment packing: pieces per carton, gross/net weight, carrier and tracking number |
 | V015 | Purchase order expected delivery dates |
+| V016 | Cutting lays (marker length, plies, end allowance, size ratios) grouping cutting batches; cutting completion times |
+| V017 | Sewing lines (operators, minutes per day), line assignment of sewing records, output work dates |
+| V018 | Minimum stock levels per material, stock counts with expected and counted quantities per lot |
 
 Textile master data sits beside the base records in 1:1 detail tables, so records without detail keep working. A material card (`material_specs`, `material_compositions`) holds category, knit/woven construction, structure, g/m², width (mm), shrinkage (per-mille) and a fibre composition that totals 100 %. A product technical card (`product_specs`) holds garment type, target group, fit, neckline, sleeve, main fabric (must be a FABRIC card) and size set. Measurement charts (`product_measurements`) store millimetres per point and size. Variants can be generated as size × colour from the palette (SKU `PRODUCT-SIZE-COLOURCODE`), and per-size recipes create one BOM version per variant from the main fabric plus shared trims.
 
@@ -40,6 +43,12 @@ Quality defects: a seeded defect catalogue classifies defects by category and se
 Shipping: `ShipmentService.prepare` creates a draft shipment with all its items and packing in one transaction, limited to approved stock that is not on another draft and to what the order lines still need. Cartons are counted per shipment line (pieces ÷ pieces per carton, rounded up). `overview` lists orders with unassigned approved stock and shipments by stage: DRAFT, IN_TRANSIT (posted, not delivered), DELIVERED or CANCELLED.
 
 Purchasing: `PurchaseService.createOrder` creates a purchase order with currency, expected date and all lines in one transaction (optionally placed). `suggestions` compares the remaining BOM need of planned, preparing and cutting productions (minus what their planned cutting already reserved, and leaving out materials the order's customer supplies) with company stock and open purchase lines including drafts, rounds shortages up to whole units and proposes the material's last supplier, currency and price; `createFromSuggestions` turns them into one draft order per supplier. `receiveMany` receives several rolls per line in one transaction (the n-th roll of each line goes on the n-th receipt).
+
+Shop floor (design: [shop floor](superpowers/specs/2026-11-30-shop-floor-design.md)):
+- **Cutting lays.** `CuttingLayService` combines sizes of one order, product and colour on one marker. A lay is a group of ordinary cutting batches (one per size, ratio × plies pieces), so every cutting rule still applies. `create` starts planned work orders, creates the batches and reserves material: the main fabric for the marker ((marker + end allowance) × plies, converted to kilograms from width and g/m² when needed; never less than the recipe, the surplus shared in proportion to each size's recipe), other metre/kilogram materials for the recipe plus an allowance, pieces exactly; shortages are reported. `complete` posts every batch in one transaction and returns roll ends to stock out of the surplus; useful consumption stays equal to the recipe. `LayMath.suggest` finds ratio and plies that cut the most open pieces with at most eight garments per marker.
+- **Sewing lines.** `SewingService.receiveAll` moves every waiting cut batch to a line in one step; `recordOutputs` posts a day's output for many sewing records in one transaction (one bad row rejects the entry). Line efficiency = output × SAM ÷ (operators × minutes); the target is the line's minutes × costing efficiency ÷ the SAM of its work.
+- **Inventory control.** `StockControlService.overview` gives every material's company stock, value at current cost, open purchases, open production need and a state (OUT, SHORT, LOW, OK). A stock count snapshots a warehouse's lots; posting turns differences into RECEIPT/CONSUMPTION movements with `COUNT:` keys in one transaction and refuses lots whose stock moved during the count or would fall below reservations.
+- **Plan versus actual.** `CostingService.overview` compares, per work order, the recorded estimate or standard cost (recipe × current costs + SAM labour) with actual cost so far (consumed material, labour for pieces sewn, other operation and subcontract costs) against the plan for the work done; `recordPlannedCosts` and `postActualCosts` write the immutable records in bulk (sewing labour once as operation cost `LABOUR:<work order>`).
 
 Order lines reference product variants. Production uses an order line and immutable BOM snapshot. Cutting consumes allocated material lots; sewing feeds quality inspection; approved stock can be shipped. Shipment posting changes stock and order fulfillment atomically.
 

@@ -142,21 +142,23 @@ public final class ProductionService {
 
     public ProductionOrder start(Session session,long productionId) {
         id(productionId);
-        return transactions.inTransaction(c -> {
-            long actor=authorization.require(c,session,Permission.MANAGE_PRODUCTION);
-            var current=production.find(c,productionId).orElseThrow(() -> missing("Production order"));
-            if(current.status()!=ProductionStatus.PLANNED) rule("Only planned production can be started");
-            var line=orders.line(c,current.orderLineId()).orElseThrow(() -> missing("Order line"));
-            var order=orders.find(c,line.orderId()).orElseThrow(() -> missing("Order"));
-            if(!openForProduction(order.status())) rule("Customer order is not open for production");
-            if(order.status()==OrderStatus.CONFIRMED) {
-                orders.status(c,order.id(),OrderStatus.IN_PRODUCTION);
-                orders.history(c,order.id(),OrderStatus.CONFIRMED,OrderStatus.IN_PRODUCTION,actor);
-            }
-            production.status(c,productionId,ProductionStatus.MATERIAL_PREPARATION);
-            production.history(c,productionId,current.status(),ProductionStatus.MATERIAL_PREPARATION,actor);
-            return production.find(c,productionId).orElseThrow(() -> missing("Production order"));
-        });
+        return transactions.inTransaction(c -> startIn(c,authorization.require(c,session,Permission.MANAGE_PRODUCTION),productionId));
+    }
+
+    /** Starts a planned production inside the caller's transaction; the caller has authorized {@code actor}. */
+    public ProductionOrder startIn(java.sql.Connection c,long actor,long productionId) throws java.sql.SQLException {
+        var current=production.find(c,productionId).orElseThrow(() -> missing("Production order"));
+        if(current.status()!=ProductionStatus.PLANNED) rule("Only planned production can be started");
+        var line=orders.line(c,current.orderLineId()).orElseThrow(() -> missing("Order line"));
+        var order=orders.find(c,line.orderId()).orElseThrow(() -> missing("Order"));
+        if(!openForProduction(order.status())) rule("Customer order is not open for production");
+        if(order.status()==OrderStatus.CONFIRMED) {
+            orders.status(c,order.id(),OrderStatus.IN_PRODUCTION);
+            orders.history(c,order.id(),OrderStatus.CONFIRMED,OrderStatus.IN_PRODUCTION,actor);
+        }
+        production.status(c,productionId,ProductionStatus.MATERIAL_PREPARATION);
+        production.history(c,productionId,current.status(),ProductionStatus.MATERIAL_PREPARATION,actor);
+        return production.find(c,productionId).orElseThrow(() -> missing("Production order"));
     }
 
     public ProductionOrder cancel(Session session,long productionId) {

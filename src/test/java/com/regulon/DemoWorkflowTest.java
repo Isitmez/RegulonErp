@@ -38,13 +38,16 @@ class DemoWorkflowTest {
         assertEquals(0, result.physicalMaterialQuantity());
         assertEquals(0, result.reservedMaterialQuantity());
         assertEquals(30_000, result.wasteQuantity());
-        // Estimate: (450 m + 300 m) × 1.00 TRY + 2 × 10.00 TRY operations. Actual: 780 m × 1.00 TRY + 2 × 12.00 TRY.
-        assertEquals(77_000, result.estimatedTotalMinor());
-        assertEquals(80_400, result.actualTotalMinor());
-
         var backend = Backend.initialize(config);
         var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
         try {
+            // Estimate: (450 m + 300 m) × 72.00 TRY + labour for 500 shirts from the standard T-shirt minutes.
+            // Actual: 780 m × 72.00 TRY + the same labour (posted when sewing finished) + 300.00 TRY enzyme wash.
+            var tee = backend.products().list(admin).stream().filter(p -> p.code().equals("DEMO-TEE")).findFirst().orElseThrow();
+            long labour = backend.pricing().costSettings(admin).labourMinor(backend.routing().totalSam(admin).get(tee.id()));
+            assertTrue(labour > 0);
+            assertEquals(5_400_000 + 500 * labour, result.estimatedTotalMinor());
+            assertEquals(5_616_000 + 500 * labour + 30_000, result.actualTotalMinor());
             assertEquals(OrderStatus.PARTIALLY_FULFILLED, backend.orders().get(admin, result.orderId()).status());
             var overview = backend.reports().productionOverview(admin, result.productionIds().getFirst());
             assertEquals(300, overview.plannedQuantity());
@@ -53,6 +56,32 @@ class DemoWorkflowTest {
             assertEquals(290, overview.qualityAccepted());
             assertEquals(290, overview.shippedQuantity());
             assertFalse(backend.history().list(admin, null, null, 50, 0).isEmpty(), "workflow should leave an activity trail");
+        } finally { backend.auth().logout(admin); }
+    }
+
+    @Test
+    void demoSeedsTheShopFloor() {
+        var config = new DatabaseConfig(folder.resolve("shopfloor.db"), 5000);
+        ErpDemo.run(config, "demo password 123".toCharArray());
+        var backend = Backend.initialize(config);
+        var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
+        try {
+            var cutting = backend.lays().overview(admin);
+            assertEquals(2, cutting.lays().size());
+            assertEquals(java.util.Set.of(com.regulon.cutting.domain.LayStatus.COMPLETED, com.regulon.cutting.domain.LayStatus.PLANNED),
+                    cutting.lays().stream().map(l -> l.status()).collect(java.util.stream.Collectors.toSet()));
+            assertEquals(1, cutting.openLays());
+            var sewing = backend.sewing().board(admin, java.time.LocalDate.now());
+            assertEquals(2, sewing.lines().size());
+            assertTrue(sewing.week().stream().filter(d -> d.completed() > 0).count() >= 4, "four days of output");
+            var counts = backend.stockControl().counts(admin);
+            assertEquals(com.regulon.inventory.domain.StockCount.Status.POSTED, counts.getFirst().status());
+            assertEquals(2, counts.getFirst().differences());
+            var stock = backend.stockControl().overview(admin);
+            assertTrue(stock.belowMinimum() >= 1);
+            var costs = backend.costing().overview(admin);
+            assertTrue(costs.rows().stream().filter(r -> r.estimateRecorded()).count() >= 4);
+            assertTrue(costs.rows().stream().anyMatch(r -> r.labourPosted()));
         } finally { backend.auth().logout(admin); }
     }
 

@@ -104,12 +104,17 @@ public final class ErpDemo {
         long firstLot=firstReceipt.lines().getFirst().lotId();
         long secondLot=secondReceipt.lines().getFirst().lotId();
 
+        // Standard T-shirt operations: labour per piece follows the standard minutes (minute cost ÷ line efficiency).
+        backend.routing().saveRouting(admin,product.id(),backend.routing().standardRouting(admin,com.regulon.products.domain.GarmentType.T_SHIRT));
+        long labour=backend.pricing().costSettings(admin).labourMinor(backend.routing().totalSam(admin).get(product.id()));
+        backend.pricing().setMaterialCost(admin,fabric.id(),7_200);
+
         LocalDate start=LocalDate.now(ZoneOffset.UTC);
         var mediumProduction=backend.production().create(admin,"DEMO-PROD-M",mediumLine.id(),mediumBom.id(),300,start,start.plusDays(7));
         var largeProduction=backend.production().create(admin,"DEMO-PROD-L",largeLine.id(),largeBom.id(),200,start,start.plusDays(7));
-        var rates=Map.of(fabric.id(),100L); // Minor TRY units per one meter; this is explicit demo input.
-        backend.costing().estimate(admin,"DEMO-ESTIMATE-M",mediumProduction.id(),rates,1_000);
-        backend.costing().estimate(admin,"DEMO-ESTIMATE-L",largeProduction.id(),rates,1_000);
+        var rates=Map.of(fabric.id(),7_200L); // 72.00 TRY per metre; explicit demo input.
+        backend.costing().estimate(admin,"DEMO-ESTIMATE-M",mediumProduction.id(),rates,300*labour);
+        backend.costing().estimate(admin,"DEMO-ESTIMATE-L",largeProduction.id(),rates,200*labour);
         backend.production().start(admin,mediumProduction.id());
         backend.production().start(admin,largeProduction.id());
 
@@ -130,8 +135,9 @@ public final class ErpDemo {
         backend.sewing().recordProgress(admin,"DEMO-SEW-POST-L",largeSew.id(),200,0,null);
         backend.costing().recordMaterialCosts(admin,"DEMO-MATERIAL-COST-M",mediumProduction.id(),rates);
         backend.costing().recordMaterialCosts(admin,"DEMO-MATERIAL-COST-L",largeProduction.id(),rates);
-        backend.costing().recordOperationCost(admin,"DEMO-OPERATION-COST-M",mediumProduction.id(),"Cutting and sewing",1_200);
-        backend.costing().recordOperationCost(admin,"DEMO-OPERATION-COST-L",largeProduction.id(),"Cutting and sewing",1_200);
+        backend.costing().postActualCosts(admin); // sewing labour for the 500 sewn shirts
+        backend.costing().recordOperationCost(admin,"DEMO-OPERATION-COST-M",mediumProduction.id(),"Enzyme wash",18_000);
+        backend.costing().recordOperationCost(admin,"DEMO-OPERATION-COST-L",largeProduction.id(),"Enzyme wash",12_000);
 
         var mediumInspection=backend.quality().createInspection(admin,"DEMO-QC-M",mediumSew.id(),warehouse.id(),300);
         var largeInspection=backend.quality().createInspection(admin,"DEMO-QC-L",largeSew.id(),warehouse.id(),200);
@@ -147,6 +153,7 @@ public final class ErpDemo {
         CommercialSeed.seed(backend,admin,catalog,product.id(),fabric.id(),customer.id(),supplier.id(),warehouse.id());
         QualitySeed.seed(backend,admin,mediumInspection.id(),largeInspection.id(),warehouse.id());
         ShipmentSeed.seed(backend,admin,posted.id());
+        ShopFloorSeed.seed(backend,admin,catalog,warehouse.id());
 
         var mediumQuality=backend.quality().summary(admin,mediumProduction.id());
         var largeQuality=backend.quality().summary(admin,largeProduction.id());

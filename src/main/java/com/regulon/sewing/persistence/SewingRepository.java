@@ -48,8 +48,8 @@ public final class SewingRepository {
             throw missing("Sewing record");
     }
 
-    public void progress(Connection c, String key, long record, long completed, long rejected, String reason, long actor) throws SQLException {
-        Sql.update(c, "INSERT INTO sewing_progress(operation_key, sewing_record_id, completed_qty, rejected_qty, rejection_reason, actor_user_id) VALUES (?, ?, ?, ?, ?, ?)",
+    public long progress(Connection c, String key, long record, long completed, long rejected, String reason, long actor) throws SQLException {
+        return Sql.insert(c, "INSERT INTO sewing_progress(operation_key, sewing_record_id, completed_qty, rejected_qty, rejection_reason, actor_user_id) VALUES (?, ?, ?, ?, ?, ?)",
                 key, record, completed, rejected, reason, actor);
     }
 
