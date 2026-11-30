@@ -447,3 +447,14 @@
 /* Cards whose shadow lives on a cached .shadow-layer child (Motion.elevate). */
 .flat, .flat:hover { -fx-effect: null; }
 .kpi:hover > .shadow-layer { -fx-border-color: #1E5EFF59; -fx-effect: dropshadow(three-pass-box, #1E5EFF2E, 30, 0, 0, 12); }
+
+/* Textile master data */
+.swatch { -fx-min-width: 22px; -fx-min-height: 22px; -fx-max-width: 22px; -fx-max-height: 22px; -fx-background-radius: 11px; -fx-border-radius: 11px; -fx-border-color: #CBD5E1; }
+.composition-total { -fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #64748B; }
+.composition-ok { -fx-text-fill: #15803D; }
+.composition-bad { -fx-text-fill: #DC2626; }
+.spec-chip { -fx-background-color: #E8EEFF; -fx-background-radius: 999px; -fx-padding: 4 10 4 10; -fx-text-fill: #1E40AF; -fx-font-size: 11px; -fx-font-weight: bold; }
+.spec-line { -fx-text-fill: #334155; -fx-font-size: 12px; }
+.chart-grid { -fx-background-color: #FFFFFF; -fx-background-radius: 10px; -fx-border-color: #E2E8F0; -fx-border-radius: 10px; -fx-padding: 10; -fx-hgap: 0; -fx-vgap: 0; }
+.chart-head { -fx-font-weight: bold; -fx-text-fill: #475569; -fx-font-size: 11px; -fx-padding: 6 10 6 10; }
+.chart-cell { -fx-text-fill: #0F172A; -fx-font-size: 12px; -fx-padding: 6 10 6 10; }
