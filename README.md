@@ -6,6 +6,8 @@ Her geliştirici kendi bilgisayarındaki veritabanıyla çalışır.
 
 Yeni modüller ve kullanım: [Tamamlanan ERP iş akışları](docs/completed-workflows.md).
 
+**Atölye:** Kesimde pastal planı (beden oranı, kat, pastal boyu, kumaş ihtiyacı, top sonu iadesi, kesim föyü PDF), dikimde bantlar ve günlük çıktı tablosu (verim, hedef), stokta minimum seviyeler ve rulo bazında sayım, maliyette plan–gerçekleşen karşılaştırması. Tasarım: [docs/superpowers/specs/2026-11-30-shop-floor-design.md](docs/superpowers/specs/2026-11-30-shop-floor-design.md). Sunum akışı: [demo senaryosu](docs/demo-senaryosu.md).
+
 **Tekstil ana verisi:** Master Data altında kumaş/aksesuar kartları (örme/dokuma, örgü tipi, gramaj, en, çekme, elyaf içeriği %), renk kartelası ve beden setleri; Products altında sekmeli ürün kartı (teknik föy, beden × renk varyant üretimi, ölçü tablosu, beden bazlı reçete). Tasarım: [docs/superpowers/specs/2026-11-30-textile-master-data-design.md](docs/superpowers/specs/2026-11-30-textile-master-data-design.md).
 
 
