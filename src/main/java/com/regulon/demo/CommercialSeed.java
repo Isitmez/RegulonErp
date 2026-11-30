@@ -65,6 +65,8 @@ final class CommercialSeed {
         // A draft GBP order waiting for approval shows editable prices.
         var draft = backend.purchasing().create(admin, "DEMO-PO-GBP-02", supplierId, "GBP");
         backend.purchasing().addLine(admin, draft.id(), c.fleece(), 300_000, 215);
+        backend.purchasing().setExpected(admin, trims.id(), today.minusDays(2));   // the rest of the labels is late
+        backend.purchasing().setExpected(admin, draft.id(), today.plusDays(12));
 
         // Single jersey bought locally in TRY: cost entered by hand; dyed colourways cost a little more.
         backend.pricing().setMaterialCost(admin, jerseyId, 7_200);

@@ -125,7 +125,7 @@ public final class Backend {
         requirements = new MaterialRequirementsService(transactions, authorization,
                 orderRepository, bomRepository, new RequirementsRepository(), warehouseRepository);
         purchasing = new PurchaseService(transactions, authorization, new PurchaseRepository(), stockPosting,
-                pricingRepository, pricingEngine);
+                pricingRepository, pricingEngine, new com.regulon.purchasing.persistence.PurchasePlanningRepository());
         var productionRepository = new ProductionRepository();
         production = new ProductionService(transactions, authorization, productionRepository, orderRepository, bomRepository);
         cutting = new CuttingService(transactions, authorization, new CuttingRepository(),
