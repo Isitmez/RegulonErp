@@ -6,9 +6,11 @@ public enum DocumentType {
     PURCHASE("PO", "purchase_orders", "order_number"),
     PRODUCTION("PR", "production_orders", "production_number"),
     CUTTING("CUT", "cutting_records", "cutting_number"),
+    LAY("LAY", "cutting_lays", "lay_number"),
     SEWING("SEW", "sewing_records", "sewing_number"),
     INSPECTION("QC", "quality_inspections", "inspection_number"),
-    SHIPMENT("SHP", "shipments", "shipment_number");
+    SHIPMENT("SHP", "shipments", "shipment_number"),
+    COUNT("CNT", "stock_counts", "count_number");
 
     final String prefix, table, column;
     DocumentType(String prefix, String table, String column) { this.prefix = prefix; this.table = table; this.column = column; }

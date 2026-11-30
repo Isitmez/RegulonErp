@@ -63,12 +63,14 @@ public final class Backend {
     private final MaterialService materials;
     private final WarehouseService warehouses;
     private final StockService inventory;
+    private final com.regulon.inventory.application.StockControlService stockControl;
     private final OrderService orders;
     private final BomService boms;
     private final MaterialRequirementsService requirements;
     private final PurchaseService purchasing;
     private final ProductionService production;
     private final CuttingService cutting;
+    private final com.regulon.cutting.application.CuttingLayService lays;
     private final SewingService sewing;
     private final QualityService quality;
     private final ShipmentService shipments;
@@ -116,6 +118,9 @@ public final class Backend {
         var stockRepository = new StockRepository();
         var stockPosting = new StockPosting(stockRepository);
         inventory = new StockService(transactions, authorization, stockPosting, stockRepository);
+        stockControl = new com.regulon.inventory.application.StockControlService(transactions, authorization,
+                new com.regulon.inventory.persistence.StockControlRepository(), stockRepository, stockPosting,
+                new com.regulon.purchasing.persistence.PurchasePlanningRepository());
         var orderRepository = new OrderRepository();
         var bomRepository = new BomRepository();
         orders = new OrderService(transactions, authorization, orderRepository,
@@ -130,10 +135,12 @@ public final class Backend {
         production = new ProductionService(transactions, authorization, productionRepository, orderRepository, bomRepository);
         cutting = new CuttingService(transactions, authorization, new CuttingRepository(),
                 productionRepository, stockPosting, stockRepository);
-        sewing = new SewingService(transactions, authorization, new SewingRepository(), productionRepository);
+        lays = new com.regulon.cutting.application.CuttingLayService(transactions, authorization, cutting,
+                new com.regulon.cutting.persistence.LayRepository(), productionRepository, production, stockRepository);
+        sewing = new SewingService(transactions, authorization, new SewingRepository(), productionRepository, new com.regulon.sewing.persistence.SewingLineRepository());
         quality = new QualityService(transactions, authorization, new QualityRepository(), new com.regulon.quality.persistence.DefectRepository());
         shipments = new ShipmentService(transactions, authorization, new ShipmentRepository(), orderRepository);
-        costing = new CostingService(transactions, authorization, new CostRepository());
+        costing = new CostingService(transactions, authorization, new CostRepository(), new com.regulon.costing.persistence.CostAnalysisRepository(), pricingRepository);
         reports = new ReportingService(transactions,authorization,new ReportingRepository());
         backups = new BackupService(transactions,authorization,connections,securityRepository,clock);
     }
@@ -162,12 +169,14 @@ public final class Backend {
     public MaterialService materials() { return materials; }
     public WarehouseService warehouses() { return warehouses; }
     public StockService inventory() { return inventory; }
+    public com.regulon.inventory.application.StockControlService stockControl() { return stockControl; }
     public OrderService orders() { return orders; }
     public BomService boms() { return boms; }
     public MaterialRequirementsService requirements() { return requirements; }
     public PurchaseService purchasing() { return purchasing; }
     public ProductionService production() { return production; }
     public CuttingService cutting() { return cutting; }
+    public com.regulon.cutting.application.CuttingLayService lays() { return lays; }
     public SewingService sewing() { return sewing; }
     public QualityService quality() { return quality; }
     public ShipmentService shipments() { return shipments; }

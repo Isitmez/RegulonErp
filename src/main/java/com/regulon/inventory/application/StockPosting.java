@@ -45,6 +45,27 @@ public final class StockPosting {
         return repository.findLot(c,lotId).orElseThrow(()->missing("Stock lot"));
     }
 
+    /**
+     * Corrects a lot by {@code delta} (thousandths, positive or negative) after a stock count: a RECEIPT or CONSUMPTION
+     * movement under the given key. Stock that is reserved cannot be counted away.
+     */
+    public StockLot adjust(Connection c,long actor,String operationKey,long lotId,long delta) throws SQLException {
+        if(delta==0) throw new RegulonException(ErrorCode.INVALID_INPUT,"An adjustment needs a difference");
+        String key=key(c,operationKey);
+        StockLot lot=lot(c,lotId,Math.abs(delta));
+        if(delta>0) {
+            long physical=Math.addExact(lot.physicalQuantity(),delta);
+            if(physical>MAXIMUM) throw rule("Stock lot quantity exceeds supported maximum");
+            repository.setBalance(c,lotId,physical,lot.reservedQuantity());
+            repository.movement(c,key,lotId,"RECEIPT",delta,delta,0,null,actor);
+        } else {
+            if(lot.availableQuantity()<-delta) throw rule("Lot "+lot.lotCode()+(lot.rollCode().isEmpty()?"":" / "+lot.rollCode())+": the counted quantity is below what is reserved");
+            repository.setBalance(c,lotId,lot.physicalQuantity()+delta,lot.reservedQuantity());
+            repository.movement(c,key,lotId,"CONSUMPTION",-delta,delta,0,null,actor);
+        }
+        return repository.findLot(c,lotId).orElseThrow(()->missing("Stock lot"));
+    }
+
     public StockReservation reserve(Connection c,long actor,String operationKey,String reference,long lotId,long quantity) throws SQLException {
         String key=key(c,operationKey);
         reference=text(reference,"Reservation reference");

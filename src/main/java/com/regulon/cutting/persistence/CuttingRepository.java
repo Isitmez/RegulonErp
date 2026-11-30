@@ -70,6 +70,11 @@ public final class CuttingRepository {
         Sql.update(c, "UPDATE cutting_records SET completed_qty=?, status='COMPLETED', operation_key=? WHERE id=?", completed, key, id);
     }
 
+    /** Records when a batch was completed (batches completed before schema 16 have no time). */
+    public void completedNow(Connection c, long id) throws SQLException {
+        Sql.update(c, "INSERT INTO cutting_completions(cutting_record_id) VALUES (?)", id);
+    }
+
     public void cancel(Connection c, long id) throws SQLException {
         Sql.update(c, "UPDATE cutting_records SET status='CANCELLED' WHERE id=?", id);
     }
