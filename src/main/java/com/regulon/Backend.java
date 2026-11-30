@@ -91,14 +91,17 @@ public final class Backend {
         auth = new AuthService(transactions, securityRepository, new PasswordHasher(), authorization, clock);
         var referenceRepository = new com.regulon.masterdata.persistence.ReferenceDataRepository();
         referenceData = new com.regulon.masterdata.application.ReferenceDataService(transactions, authorization, referenceRepository);
+        var materialSpecRepository = new com.regulon.inventory.persistence.MaterialSpecRepository();
+        var productSpecRepository = new com.regulon.products.persistence.ProductSpecRepository();
         var customerRepository = new CustomerRepository();
         var variantRepository = new ProductVariantRepository();
         var materialRepository = new MaterialRepository();
         var warehouseRepository = new WarehouseRepository();
         customers = new CustomerService(transactions, authorization, customerRepository);
         suppliers = new SupplierService(transactions, authorization, new SupplierRepository());
-        products = new ProductService(transactions, authorization, new ProductRepository(), variantRepository);
-        materials = new MaterialService(transactions, authorization, materialRepository, new com.regulon.inventory.persistence.MaterialSpecRepository());
+        products = new ProductService(transactions, authorization, new ProductRepository(), variantRepository,
+                productSpecRepository, materialSpecRepository, referenceRepository);
+        materials = new MaterialService(transactions, authorization, materialRepository, materialSpecRepository);
         warehouses = new WarehouseService(transactions, authorization, warehouseRepository);
         var stockRepository = new StockRepository();
         var stockPosting = new StockPosting(stockRepository);
