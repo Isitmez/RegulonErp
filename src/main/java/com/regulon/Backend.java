@@ -75,6 +75,7 @@ public final class Backend {
     private final CostingService costing;
     private final ReportingService reports;
     private final BackupService backups;
+    private final com.regulon.masterdata.application.ReferenceDataService referenceData;
 
     private Backend(TransactionManager transactions,SqliteConnectionFactory connections) {
         this.transactions = transactions;
@@ -88,6 +89,8 @@ public final class Backend {
         fulfillment = new com.regulon.fulfillment.application.FulfillmentService(transactions,authorization,new com.regulon.fulfillment.persistence.FulfillmentRepository());
         collections = new com.regulon.collections.application.CollectionService(transactions,authorization,new com.regulon.collections.persistence.CollectionRepository());
         auth = new AuthService(transactions, securityRepository, new PasswordHasher(), authorization, clock);
+        var referenceRepository = new com.regulon.masterdata.persistence.ReferenceDataRepository();
+        referenceData = new com.regulon.masterdata.application.ReferenceDataService(transactions, authorization, referenceRepository);
         var customerRepository = new CustomerRepository();
         var variantRepository = new ProductVariantRepository();
         var materialRepository = new MaterialRepository();
@@ -157,4 +160,5 @@ public final class Backend {
     public CostingService costing() { return costing; }
     public ReportingService reports() { return reports; }
     public BackupService backups() { return backups; }
+    public com.regulon.masterdata.application.ReferenceDataService referenceData() { return referenceData; }
 }
