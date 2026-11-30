@@ -104,7 +104,7 @@ final class ModuleScreens {
         app.run(() -> all((limit, offset) -> b.customers().list(s, limit, offset)), customers -> {
             var f = form("New customer order").text("number", "Order number", "").pick("customer", "Customer", customers, Customer::name);
             edit(f, data -> { String number = data.text("number"); long customer = data.choice("customer", Customer.class).id();
-                app.run(() -> b.orders().create(s, number, customer), order -> app.orderDetail(order.id())); });
+                app.run(() -> b.orders().create(s, number, customer), order -> { app.orderDetail(order.id()); new OrderGrid(app).open(order.id(), null); }); });
         });
     }
     void addOrderLine(long order) {
@@ -115,7 +115,12 @@ final class ModuleScreens {
     }
     Node orderActions(CustomerOrder order, TableView<DesktopQueries.LineRow> lines) {
         boolean draft = order.status() == OrderStatus.DRAFT;
-        var add = action("+ Add product", Permission.MANAGE_ORDERS, () -> addOrderLine(order.id())); add.setDisable(!draft);
+        var grid = action("+ Size × colour grid", Permission.MANAGE_ORDERS, () -> {
+            var row = lines.getSelectionModel().getSelectedItem();
+            new OrderGrid(app).open(order.id(), row == null ? null : row.productId());
+        }); grid.setDisable(!draft); grid.setId("order-grid");
+        var add = action("+ Single variant", Permission.MANAGE_ORDERS, () -> addOrderLine(order.id())); add.setDisable(!draft);
+        add.getStyleClass().remove("primary"); add.getStyleClass().add("secondary");
         var update = selected("Edit quantity", Permission.MANAGE_ORDERS, lines, row -> {
             if (!draft) return;
             edit(form("Order quantity").text("quantity", "Quantity (units)", "" + row.line().orderedQuantity()), data -> {
@@ -126,9 +131,9 @@ final class ModuleScreens {
         confirm.setDisable(!draft || lines.getItems().isEmpty());
         var cancel = action("Cancel order", Permission.MANAGE_ORDERS, () -> load(() -> b.orders().cancel(s, order.id()), () -> app.orderDetail(order.id())));
         cancel.setDisable(!(draft || order.status() == OrderStatus.CONFIRMED));
-        for (var control : List.of(add, update, confirm)) { control.setVisible(draft && app.can(Permission.MANAGE_ORDERS)); control.setManaged(control.isVisible()); }
+        for (var control : List.of(grid, add, update, confirm)) { control.setVisible(draft && app.can(Permission.MANAGE_ORDERS)); control.setManaged(control.isVisible()); }
         cancel.setVisible((draft || order.status() == OrderStatus.CONFIRMED) && app.can(Permission.MANAGE_ORDERS)); cancel.setManaged(cancel.isVisible());
-        return tools(add, update, confirm, cancel);
+        return tools(grid, add, update, confirm, cancel);
     }
 
     private record RequirementData(List<CustomerOrder> orders, List<Warehouse> warehouses, List<Material> materials) { }
@@ -475,6 +480,7 @@ final class ModuleScreens {
                     tab("Materials", new VBox(14, tools(action("+ Material card", Permission.MANAGE_MATERIALS, () -> forms.materialCard(null, null, refresh)), editMaterial,
                             materialColour, colourways, materialCost), materialList)),
                     tab("Currencies", commercial.currenciesTab(refresh)),
+                    tab("Operations", new RoutingScreens(app).libraryTab(refresh)),
                     tab("Colours", new VBox(14, new HBox(10, action("+ Colour", Permission.MANAGE_PRODUCTS, () -> forms.colour(null, refresh)), editColour), colourList)),
                     tab("Size sets", new VBox(14, new HBox(10, action("+ Size set", Permission.MANAGE_PRODUCTS, () -> forms.sizeSet(null, refresh)), editSizes), sizeList)),
                     tab("Customers", new VBox(14, action("+ Customer", Permission.MANAGE_CUSTOMERS, this::createCustomer), customers)),

@@ -35,7 +35,7 @@ final class Dashboard {
         app.headerActions(content, newProduct, newOrder);
         app.run(() -> app.queries().workspace(app.session()), data -> {
             var live = data.overviews().stream().filter(o -> o.status() != ProductionStatus.CANCELLED).toList();
-            content.getChildren().addAll(kpis(data, live), pipeline(live), middle(data), bottom(data));
+            content.getChildren().addAll(kpis(data, live), new CommercialScreens(app).dashboardRow(), pipeline(live), middle(data), bottom(data));
         });
     }
 

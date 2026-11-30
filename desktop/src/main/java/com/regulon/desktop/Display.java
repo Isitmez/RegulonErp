@@ -87,6 +87,13 @@ final class Display {
         return Character.toUpperCase(words.charAt(0)) + words.substring(1);
     }
 
+    /** Upper-case stored names as sentence case: "HEATHER GREY" -> "Heather grey". */
+    static String title(String value) {
+        if (value == null || value.isBlank()) return "—";
+        String words = value.strip().toLowerCase(Locale.ROOT);
+        return Character.toUpperCase(words.charAt(0)) + words.substring(1);
+    }
+
     /** "95% Cotton · 5% Elastane", largest share first. */
     static String composition(java.util.Map<com.regulon.inventory.domain.Fiber, Integer> fibres) {
         if (fibres == null || fibres.isEmpty()) return "—";

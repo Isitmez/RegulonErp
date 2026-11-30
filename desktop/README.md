@@ -48,10 +48,11 @@ Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınc
 
 | Ekran | Çalışan işlemler |
 | --- | --- |
-| Ana Sayfa | Genel kayıt sayımları, son beş sipariş, detay ekranına geçiş, yeni ürün ve sipariş kısayolları |
-| Ürünler | Kod/ad araması, fotoğraflı ürün oluşturma ve düzenleme, önizleme, SKU/beden/renk varyantları; **Pricing** sekmesinde dövizli fiyat listesi, miktar kademeleri (1+, 500+, 1000+), işçilik/genel gider, beden bazında birim maliyet ve kâr marjı, hedef marjdan fiyat önerisi; **Bulk pricing** ile seçili ürünlere hedef marj ya da yüzde değişim |
-| Siparişler | Numara/durum araması, sayfalama, sipariş oluşturma, ürün ekleme, taslak miktarı düzenleme, onay ve uygun durumlarda iptal |
-| Sipariş Detayı | Görselli kalemler; **Pricing & margin** (kademeye göre otomatik birim fiyat, TRY gelir/maliyet/marj; onayda kur ve maliyet dondurulur), malzeme, üretim, kalite, maliyet, sevkiyat ve geçmiş sekmeleri |
+| Ana Sayfa | Genel kayıt sayımları, bu ayın onaylı cirosu, ortalama marj, taslak sipariş değeri, günün kurları ve en çok satan modeller; son siparişler, detay ekranına geçiş, yeni ürün ve sipariş kısayolları |
+| Ürünler | Kod/ad araması, fotoğraflı ürün oluşturma ve düzenleme, önizleme, SKU/beden/renk varyantları; **Sewing** sekmesinde dikim operasyonları ve SAM (standart dakika), makine bazında dakikalar, operatör/saat ile günlük kapasite; operasyon düzenleyicide kütüphaneden çoklu seçim, giyim tipine göre standart rota, başka üründen kopyalama ve Excel'den yapıştırma; **Pricing** sekmesinde dövizli fiyat listesi, miktar kademeleri (1+, 500+, 1000+), işçilik/genel gider, beden bazında birim maliyet ve kâr marjı, hedef marjdan fiyat önerisi; **Bulk pricing** ile seçili ürünlere hedef marj ya da yüzde değişim |
+| Siparişler | Numara/durum araması, sayfalama, sipariş oluşturma (ardından beden × renk tablosu kendiliğinden açılır), ürün ekleme, taslak miktarı düzenleme, onay ve uygun durumlarda iptal |
+| Beden × renk tablosu | Sipariş detayında **+ Size × colour grid**: satırlar renk, sütunlar beden; satır/sütun/genel toplam ve geçerli fiyat kademesi canlı güncellenir, bir sonraki kademeye kaç adet kaldığı gösterilir. Enter/ok tuşlarıyla hücreler arasında gezilir, Excel'den kopyalanan blok Ctrl+V ile yapıştırılır, "Quick fill" bir toplamı beden oranına (1-2-2-1) böler. Kaydetme o ürünün satırlarını tek işlemde günceller; "Save & add another" ile sıradaki ürüne geçilir |
+| Sipariş Detayı | Görselli kalemler; **Pricing & margin** (kademeye göre otomatik birim fiyat, TRY gelir/maliyet/marj; onayda kur ve maliyet dondurulur; **Quotation PDF** ile renk ve beden dağılımlı A4 teklif), malzeme, üretim, kalite, maliyet, sevkiyat ve geçmiş sekmeleri |
 | Malzeme İhtiyacı | Kalem başına reçete sürümü seçimi, depoya göre ihtiyaç/stok/açık hesaplama, çok malzemeli yeni reçete sürümü |
 | Satın Alma | Dövizli tedarik siparişi, birim fiyatlı malzeme kalemi, taslakta fiyat/döviz düzenleme, siparişi verince kurun kilitlenmesi, lot/rulo bazında mal kabul (malzeme maliyeti TRY olarak güncellenir), uygun durumlarda iptal |
 | Stok ve Depolar | Bakiye ve lot/rulo listeleri, stok hareket geçmişi, manuel malzeme girişi |
@@ -64,7 +65,7 @@ Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınc
 | Raporlar | Sipariş, stok, üretim ve maliyet tabloları; PDF/Excel dışa aktarımı, lot/rulo izlenebilirliği |
 | Yeni iş modülleri | Depolar arası transfer, model/koleksiyon, kalite onaylı iade ve değişim sevkiyatı, dikime/maliyete bağlı fason işler |
 | Activity History / Delivery Tracking | Kullanıcılı işlem geçmişi, teslimat ayrıntıları ve teslim kaydı |
-| Tanımlar | Müşteri, malzeme, depo ve tedarikçi oluşturma; malzeme rengi (palet), renk varyantı (colourway) üretimi ve TRY maliyet; **Currencies** sekmesinde döviz ve günlük kur girişi; depoyu müşteriye ait (fason/emanet kumaş) yapma; ürün ve fotoğraf yönetimi ayrı Ürünler ekranındadır |
+| Tanımlar | Müşteri, malzeme, depo ve tedarikçi oluşturma; malzeme rengi (palet), renk varyantı (colourway) üretimi ve TRY maliyet; **Currencies** sekmesinde döviz ve günlük kur girişi; **Operations** sekmesinde operasyon kütüphanesi ile dakika maliyeti ve hat verimliliği (işçilik = SAM × dakika maliyeti ÷ verim); depoyu müşteriye ait (fason/emanet kumaş) yapma; ürün ve fotoğraf yönetimi ayrı Ürünler ekranındadır |
 | Yönetim | Yetkili kullanıcı oluşturma, rol/etkinlik değişiklikleri, güvenlik geçmişi, yeni dosyaya yedek oluşturma |
 
 İşlemler mevcut backend kurallarına bağlıdır. İptal, tahmin veya ilerleme gibi her işlem her kayıt durumunda geçerli değildir. Son denetimi backend yapar; başarısız işlem kullanıcıya bildirilir. Backend'deki bütün düzenleme/silme/rezervasyon yardımcı API'leri için ayrı kontrol eklenmiş değildir; tabloda listelenen temel akış uygulanmıştır.

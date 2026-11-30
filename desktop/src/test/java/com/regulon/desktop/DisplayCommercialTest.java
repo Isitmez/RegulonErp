@@ -24,6 +24,14 @@ class DisplayCommercialTest {
     }
 
     @Test
+    void gridHelpers() {
+        assertEquals("1200", GridKeys.digits("1.200"));
+        assertEquals("1200", GridKeys.digits(" 1 200 "));
+        assertEquals("Heather grey", Display.title("HEATHER GREY"));
+        assertEquals("—", Display.title(" "));
+    }
+
+    @Test
     void inputsParse() {
         assertEquals(590L, Display.minor("5,90"));
         assertEquals(500L, Display.minor("5"));
