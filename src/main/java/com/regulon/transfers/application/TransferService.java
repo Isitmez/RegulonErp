@@ -40,7 +40,9 @@ public final class TransferService {
             StockQuantities.forUnit(quantity,stock.materialUnit(c,source.materialId()).orElseThrow(()->missing("Material")));
             if(source.availableQuantity()<quantity)throw rule("Insufficient available source stock");
             var result=transfer(c,transfers.insert(c,number,sourceLotId,destinationWarehouseId,quantity,actor));
-            ActivityRepository.record(c,actor,"Warehouse Transfers","CREATED",number,"Source lot #"+sourceLotId+"; destination warehouse #"+destinationWarehouseId+"; quantity (thousandths) "+quantity);
+            ActivityRepository.record(c,actor,"Warehouse Transfers","CREATED",number,stock.materialCode(c,source.materialId()).orElse("Material")+" · "
+                    +StockQuantities.describe(quantity,stock.materialUnit(c,source.materialId()).orElseThrow(()->missing("Material")))+" · "
+                    +stock.warehouseCode(c,source.warehouseId()).orElse("?")+" → "+stock.warehouseCode(c,destinationWarehouseId).orElse("?"));
             return result;
         });
     }

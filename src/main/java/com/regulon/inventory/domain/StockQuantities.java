@@ -23,6 +23,12 @@ public final class StockQuantities {
         }
     }
 
+    /** A quantity in thousandths as people read it: "12.5 m", "40 pcs". */
+    public static String describe(long quantity, MaterialUnit unit) {
+        String number = java.math.BigDecimal.valueOf(quantity, 3).stripTrailingZeros().toPlainString();
+        return number + switch (unit) { case METER -> " m"; case KILOGRAM -> " kg"; case PIECE -> " pcs"; };
+    }
+
     public static String text(String text, String field) {
         return MasterDataValidation.required(text, field, 128);
     }
