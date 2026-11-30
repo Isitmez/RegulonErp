@@ -90,6 +90,82 @@ public final class CuttingService {
         });
     }
 
+    public AutoAllocation autoAllocate(Session session, long cuttingId) { return autoAllocate(session, cuttingId, 0); }
+
+    /**
+     * Allocates every material a planned batch still needs (BOM quantity × batch units, minus what is allocated), from the
+     * production customer's own stock first and then the oldest company lots. Metre and kilogram materials get
+     * {@code wasteAllowanceBp} extra (e.g. 300 = 3 %) for cutting waste; pieces are allocated exactly. Allocates what is
+     * available and reports the rest as shortage instead of failing.
+     */
+    public AutoAllocation autoAllocate(Session session, long cuttingId, int wasteAllowanceBp) {
+        id(cuttingId);
+        if (wasteAllowanceBp < 0 || wasteAllowanceBp > 3_000) invalid("Waste allowance must be 0% to 30%");
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
+            CuttingRecord batch = record(c, cuttingId); planned(batch);
+            Long customer = stock.productionCustomer(c, batch.productionOrderId()).orElse(null);
+            var allocated = new java.util.HashMap<Long, Long>(); var usedLots = new java.util.HashSet<Long>();
+            for (var existing : batch.allocations()) {
+                var lot = stock.findLot(c, existing.lotId()).orElseThrow(() -> missing("Stock lot"));
+                allocated.merge(lot.materialId(), existing.quantity(), Long::sum); usedLots.add(existing.lotId());
+            }
+            int count = batch.allocations().size();
+            var created = new java.util.ArrayList<CuttingAllocation>(); var shortages = new java.util.LinkedHashMap<Long, Long>();
+            for (var material : production.snapshot(c, batch.productionOrderId())) {
+                boolean pieces = stock.materialUnit(c, material.materialId()).orElseThrow(() -> missing("Material")) == MaterialUnit.PIECE;
+                long required;
+                try {
+                    long need = Math.multiplyExact(material.quantityPerUnit(), batch.plannedQuantity());
+                    if (!pieces && wasteAllowanceBp > 0) need = Math.addExact(need, Math.ceilDiv(Math.multiplyExact(need, (long) wasteAllowanceBp), 10_000L));
+                    required = need - allocated.getOrDefault(material.materialId(), 0L);
+                } catch (ArithmeticException overflow) { throw rule("Material requirement exceeds the supported range"); }
+                for (var lot : stock.allocatableLots(c, material.materialId(), customer)) {
+                    if (required <= 0) break;
+                    if (usedLots.contains(lot.id())) continue;
+                    if (++count > 1000) invalid("A cutting batch supports at most 1000 allocations");
+                    long take = Math.min(required, lot.availableQuantity());
+                    if (pieces) take -= take % 1_000;
+                    if (take <= 0) { count--; continue; }
+                    var reservation = posting.reserve(c, actor, "CUT_ALLOC:" + cuttingId + ":" + lot.id(), "CUTTING:" + cuttingId, lot.id(), take);
+                    long allocation = cutting.allocate(c, cuttingId, lot.id(), reservation.id(), take);
+                    created.add(cutting.allocations(c, cuttingId).stream().filter(a -> a.id() == allocation).findFirst().orElseThrow());
+                    usedLots.add(lot.id()); required -= take;
+                }
+                if (required > 0) shortages.put(material.materialId(), required);
+            }
+            ActivityRepository.record(c, actor, "Cutting", "AUTO_ALLOCATED", batch.cuttingNumber(), created.size() + " lot(s); " + shortages.size() + " material(s) short");
+            return new AutoAllocation(created, shortages);
+        });
+    }
+
+    /**
+     * Completion inputs that consume every allocation in full and book what exceeds the recipe as waste, so the useful
+     * quantity matches the BOM exactly. Lower a gross quantity to return unused stock instead. Materials whose
+     * allocation is below the recipe are reported as shortage (the batch cannot be completed until they are allocated).
+     */
+    public ConsumptionSuggestion suggestConsumption(Session session, long cuttingId) {
+        id(cuttingId);
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS);
+            CuttingRecord batch = record(c, cuttingId);
+            var byMaterial = new java.util.LinkedHashMap<Long, java.util.List<CuttingAllocation>>();
+            for (var allocation : batch.allocations())
+                byMaterial.computeIfAbsent(stock.findLot(c, allocation.lotId()).orElseThrow(() -> missing("Stock lot")).materialId(), k -> new java.util.ArrayList<>()).add(allocation);
+            var inputs = new java.util.ArrayList<CuttingConsumptionInput>(); var shortages = new java.util.LinkedHashMap<Long, Long>();
+            for (var material : production.snapshot(c, batch.productionOrderId())) {
+                long remaining = Math.multiplyExact(material.quantityPerUnit(), batch.plannedQuantity());
+                for (var allocation : byMaterial.getOrDefault(material.materialId(), java.util.List.of())) {
+                    long useful = Math.min(allocation.quantity(), remaining);
+                    inputs.add(new CuttingConsumptionInput(allocation.id(), allocation.quantity(), allocation.quantity() - useful));
+                    remaining -= useful;
+                }
+                if (remaining > 0) shortages.put(material.materialId(), remaining);
+            }
+            return new ConsumptionSuggestion(inputs, shortages);
+        });
+    }
+
     public CuttingRecord complete(Session session, String operationKey, long cuttingId, long completedQty,
                                   List<CuttingConsumptionInput> inputs) {
         String key = required(operationKey, "Cutting operation key", 128); id(cuttingId); units(completedQty);

@@ -106,6 +106,20 @@ final class CommercialSeed {
         backend.orders().setProductQuantities(admin, sweatOrder.id(), c.sweat(), sweatGrid);
         backend.orders().confirm(admin, sweatOrder.id());
 
+        // Production planned in one click for both confirmed orders, with due dates; work in progress on the first tees.
+        backend.fulfillment().scheduleOrder(admin, nordOrder.id(), today.plusDays(21));
+        backend.fulfillment().scheduleOrder(admin, sweatOrder.id(), today.plusDays(7));
+        var nordPlan = backend.production().planOrder(admin, nordOrder.id(), today);
+        backend.production().planOrder(admin, sweatOrder.id(), nordPlan.items().getLast().end().plusDays(1));
+        long first = nordPlan.items().get(0).productionId(), second = nordPlan.items().get(1).productionId();
+        backend.production().start(admin, first);
+        backend.production().start(admin, second);
+        var cut = backend.cutting().create(admin, backend.numbering().next(admin, com.regulon.numbering.DocumentType.CUTTING), first, 150);
+        backend.cutting().autoAllocate(admin, cut.id(), 300);
+        backend.cutting().complete(admin, "DEMO-NORD-CUT-1", cut.id(), 150, backend.cutting().suggestConsumption(admin, cut.id()).inputs());
+        var sewing = backend.sewing().receive(admin, backend.numbering().next(admin, com.regulon.numbering.DocumentType.SEWING), cut.id(), 150);
+        backend.sewing().recordProgress(admin, "DEMO-NORD-SEW-1", sewing.id(), 96, 2, "Needle damage");
+
         // A draft polo order from the demo customer: prices follow the quantity tiers as lines change.
         var poloOrder = backend.orders().create(admin, "DEMO-SO-POLO-02", customerId);
         for (var variant : variants(c.polo(), "NAVY", List.of("S", "M", "L")))

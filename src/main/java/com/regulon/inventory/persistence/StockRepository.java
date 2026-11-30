@@ -42,6 +42,17 @@ public final class StockRepository {
         return Sql.exists(c, "SELECT 1 FROM stock_movements WHERE operation_key=?", key);
     }
 
+    /**
+     * Lots of a material with available stock that a production of {@code customerId} may use: company stock and the
+     * customer's own warehouses. The customer's own fabric comes first, then the oldest lots.
+     */
+    public List<StockLot> allocatableLots(Connection c, long materialId, Long customerId) throws SQLException {
+        return Sql.list(c, """
+                SELECT l.* FROM stock_lots l LEFT JOIN warehouse_owners o ON o.warehouse_id=l.warehouse_id
+                WHERE l.material_id=? AND l.physical_qty-l.reserved_qty>0 AND (o.customer_id IS NULL OR o.customer_id=?)
+                ORDER BY o.customer_id IS NULL, l.id""", StockRepository::lot, materialId, customerId);
+    }
+
     public Optional<StockLot> findLot(Connection c, long id) throws SQLException {
         return Sql.one(c, "SELECT * FROM stock_lots WHERE id=?", StockRepository::lot, id);
     }
