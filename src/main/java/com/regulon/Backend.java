@@ -142,7 +142,7 @@ public final class Backend {
         quality = new QualityService(transactions, authorization, new QualityRepository(), new com.regulon.quality.persistence.DefectRepository());
         shipments = new ShipmentService(transactions, authorization, new ShipmentRepository(), orderRepository);
         costing = new CostingService(transactions, authorization, new CostRepository(), new com.regulon.costing.persistence.CostAnalysisRepository(), pricingRepository);
-        reports = new ReportingService(transactions,authorization,new ReportingRepository());
+        reports = new ReportingService(transactions,authorization,new ReportingRepository(),new com.regulon.reporting.persistence.AnalyticsRepository());
         backups = new BackupService(transactions,authorization,connections,securityRepository,clock);
     }
 
