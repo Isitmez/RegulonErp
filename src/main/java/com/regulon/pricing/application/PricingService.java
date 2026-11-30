@@ -157,6 +157,64 @@ public final class PricingService {
         };
     }
 
+    // ------------------------------------------------------------------ labour settings
+
+    public CostSettings costSettings(Session session) {
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return repository.costSettings(c); });
+    }
+
+    /** Minute cost and efficiency used for products whose labour comes from sewing operations. */
+    public CostSettings saveCostSettings(Session session, CostSettings settings) {
+        Objects.requireNonNull(settings, "settings");
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
+            repository.saveCostSettings(c, settings);
+            record(c, actor, "Pricing", "LABOUR_SETTINGS_SAVED", "Costing settings", settings.minuteCostMinor() + " kuruş/min at " + settings.efficiencyBp() + " bp");
+            return repository.costSettings(c);
+        });
+    }
+
+    // ------------------------------------------------------------------ commercial summary
+
+    /** Revenue, margin, draft pipeline and top products for orders created between {@code from} and {@code to}. */
+    public CommercialSummary commercialSummary(Session session, java.time.LocalDate from, java.time.LocalDate to) {
+        if (from == null || to == null || to.isBefore(from)) invalid("Choose a valid period");
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS);
+            int confirmed = 0, drafts = 0;
+            long revenue = 0, costedRevenue = 0, cost = 0, pipeline = 0;
+            record Sales(long quantity, long revenue, long costedRevenue, long cost) { }
+            var products = new LinkedHashMap<Long, Sales>();
+            for (var order : repository.ordersCreated(c, from, to)) {
+                var profit = engine.orderProfit(c, order.id());
+                boolean draft = order.status().equals("DRAFT");
+                if (draft) drafts++; else confirmed++;
+                for (var line : profit.lines()) {
+                    if (line.revenueBaseMinor() == null) continue;
+                    if (draft) { pipeline = Money.add(pipeline, line.revenueBaseMinor()); continue; }
+                    revenue = Money.add(revenue, line.revenueBaseMinor());
+                    long lineCostedRevenue = line.costBaseMinor() == null ? 0 : line.revenueBaseMinor();
+                    long lineCost = line.costBaseMinor() == null ? 0 : line.costBaseMinor();
+                    costedRevenue = Money.add(costedRevenue, lineCostedRevenue); cost = Money.add(cost, lineCost);
+                    long product = repository.variant(c, line.variantId()).orElseThrow().productId();
+                    var previous = products.getOrDefault(product, new Sales(0, 0, 0, 0));
+                    products.put(product, new Sales(previous.quantity() + line.quantity(), Money.add(previous.revenue(), line.revenueBaseMinor()),
+                            Money.add(previous.costedRevenue(), lineCostedRevenue), Money.add(previous.cost(), lineCost)));
+                }
+            }
+            var top = new ArrayList<CommercialSummary.ProductSales>();
+            for (var entry : products.entrySet()) {
+                var name = repository.product(c, entry.getKey()).orElseThrow();
+                var sales = entry.getValue();
+                top.add(new CommercialSummary.ProductSales(entry.getKey(), name.code(), name.name(), sales.quantity(), sales.revenue(),
+                        Money.marginBp(sales.costedRevenue(), sales.cost())));
+            }
+            top.sort(java.util.Comparator.comparingLong(CommercialSummary.ProductSales::revenueBaseMinor).reversed());
+            return new CommercialSummary(from, to, confirmed, revenue, costedRevenue, cost, Money.marginBp(costedRevenue, cost), drafts, pipeline,
+                    top.subList(0, Math.min(5, top.size())));
+        });
+    }
+
     // ------------------------------------------------------------------ orders and production
 
     public OrderProfit orderProfit(Session session, long orderId) {

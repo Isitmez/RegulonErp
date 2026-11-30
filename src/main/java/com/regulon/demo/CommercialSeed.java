@@ -3,6 +3,7 @@ package com.regulon.demo;
 import com.regulon.Backend;
 import com.regulon.pricing.domain.PriceTier;
 import com.regulon.pricing.domain.ProductPricing;
+import com.regulon.products.domain.GarmentType;
 import com.regulon.products.domain.ProductVariant;
 import com.regulon.purchasing.domain.ReceiptLineInput;
 import com.regulon.security.domain.Session;
@@ -81,6 +82,11 @@ final class CommercialSeed {
         backend.pricing().savePricing(admin, new ProductPricing(c.sweat(), "TRY", 7_000, 1_200, 3_000,
                 List.of(new PriceTier(1, 54_990), new PriceTier(250, 51_990), new PriceTier(1_000, 48_990))));
 
+        // Sewing operations from the standard routings: labour now follows the standard minutes.
+        backend.routing().saveRouting(admin, teeId, backend.routing().standardRouting(admin, GarmentType.T_SHIRT));
+        backend.routing().saveRouting(admin, c.polo(), backend.routing().standardRouting(admin, GarmentType.POLO));
+        backend.routing().saveRouting(admin, c.sweat(), backend.routing().standardRouting(admin, GarmentType.SWEATSHIRT));
+
         // A buyer who supplies their own single jersey (fason): their fabric sits in their own warehouse.
         long nordwear = backend.customers().create(admin, "NORDWEAR", "Nordwear GmbH", "sourcing@nordwear.example", null).id();
         long nordStore = backend.warehouses().create(admin, "NORD-FABRIC", "Nordwear supplied fabric").id();
@@ -92,6 +98,13 @@ final class CommercialSeed {
         for (var variant : variants(teeId, "NAVY", List.of("S", "M", "L", "XL")))
             backend.orders().addLine(admin, nordOrder.id(), variant.id(), 150);
         backend.orders().confirm(admin, nordOrder.id());
+
+        // A confirmed sweatshirt order entered through the size × colour grid (80 per size and colour).
+        var sweatOrder = backend.orders().create(admin, "DEMO-SO-SWEAT-03", customerId);
+        var sweatGrid = new java.util.LinkedHashMap<Long, Long>();
+        for (var variant : backend.products().listVariants(admin, c.sweat())) sweatGrid.put(variant.id(), variant.color().equals("HEATHER GREY") ? 80L : 40L);
+        backend.orders().setProductQuantities(admin, sweatOrder.id(), c.sweat(), sweatGrid);
+        backend.orders().confirm(admin, sweatOrder.id());
 
         // A draft polo order from the demo customer: prices follow the quantity tiers as lines change.
         var poloOrder = backend.orders().create(admin, "DEMO-SO-POLO-02", customerId);
