@@ -206,3 +206,8 @@
 .chart-grid { -fx-background-color: #111827; -fx-border-color: #233047; }
 .chart-head { -fx-text-fill: #8C9AB3; }
 .chart-cell { -fx-text-fill: #E6EBF5; }
+
+.grid-invalid { -fx-background-color: #F87171, #2A1416; }
+.grid-total { -fx-text-fill: #C8D2E3; }
+.grid-grand { -fx-text-fill: #7FA2FF; }
+.grid-colour { -fx-text-fill: #E6EBF5; }

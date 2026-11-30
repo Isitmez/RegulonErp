@@ -35,7 +35,9 @@ final class CommercialScreens {
             if (pricing == null) box.getChildren().add(hint("No price list yet. Add quantity tiers to see margins per size."));
             else {
                 var chips = new FlowPane(6, 6);
-                for (String chip : List.of("Currency " + pricing.currency(), "Labour " + Display.lira(pricing.labourCostMinor()) + " / pc",
+                String labour = sheet.routingSamMilli() == null ? "Labour " + Display.lira(pricing.labourCostMinor()) + " / pc"
+                        : "Labour " + Display.lira(sheet.routingLabourMinor()) + " / pc from " + Display.quantity(sheet.routingSamMilli()) + " min";
+                for (String chip : List.of("Currency " + pricing.currency(), labour,
                         "Overhead " + Display.margin(pricing.overheadBp()), "Target margin " + Display.margin(pricing.targetMarginBp())))
                     chips.getChildren().add(label(chip, "spec-chip"));
                 box.getChildren().add(chips);
@@ -66,7 +68,7 @@ final class CommercialScreens {
             variants.setFixedCellSize(36); variants.setPrefHeight(40 + 36 * Math.min(8, Math.max(1, sheet.variants().size())));
             box.getChildren().addAll(label("UNIT COST PER VARIANT (LATEST RECIPE, TRY)", "eyebrow"),
                     sheet.variants().isEmpty() ? hint("Create variants and recipes to calculate costs.") : variants);
-            var edit = button(pricing == null ? "Create price list" : "Edit price list", "primary", () -> priceListEditor(product, pricing, data.currencies(), reload));
+            var edit = button(pricing == null ? "Create price list" : "Edit price list", "primary", () -> priceListEditor(product, pricing, data.currencies(), sheet.routingSamMilli() != null, reload));
             permitted(edit, Permission.MANAGE_COSTING); edit.setMaxWidth(Double.MAX_VALUE);
             box.getChildren().add(edit);
         });
@@ -81,7 +83,7 @@ final class CommercialScreens {
 
     private final class TierRow { final TextField quantity = new TextField(); final TextField price = new TextField(); HBox node; }
 
-    private void priceListEditor(Product product, ProductPricing current, List<Currency> currencies, Runnable reload) {
+    private void priceListEditor(Product product, ProductPricing current, List<Currency> currencies, boolean labourFromOperations, Runnable reload) {
         var dialog = new Dialog<ButtonType>(); dialog.initOwner(app.window()); dialog.setTitle("Price list - " + product.name());
         dialog.getDialogPane().getStylesheets().add(getClass().getResource("regulon.css").toExternalForm());
         var save = new ButtonType("Save price list", ButtonBar.ButtonData.OK_DONE);
@@ -89,6 +91,7 @@ final class CommercialScreens {
         var currency = new ComboBox<Currency>(); currency.getItems().setAll(currencies); currency.setConverter(converter(c -> c.code() + " · " + c.name()));
         currency.setValue(currencies.stream().filter(c -> c.code().equals(current == null ? "USD" : current.currency())).findFirst().orElse(currencies.getFirst()));
         var labour = new TextField(current == null ? "" : Display.amountText(current.labourCostMinor())); labour.setPromptText("₺ per piece");
+        if (labourFromOperations) { labour.setDisable(true); labour.setTooltip(new Tooltip("Labour comes from the product's sewing operations (Operations tab).")); }
         var overhead = new TextField(current == null ? "" : Display.percentText(current.overheadBp())); overhead.setPromptText("%");
         var target = new TextField(current == null ? "" : Display.percentText(current.targetMarginBp())); target.setPromptText("% (optional)");
         var rows = new ArrayList<TierRow>(); var tierBox = new VBox(8);
@@ -107,7 +110,7 @@ final class CommercialScreens {
         var grid = new GridPane(); grid.setHgap(14); grid.setVgap(10);
         int r = 0;
         grid.add(label("Price list currency", "field-label"), 0, r); grid.add(currency, 1, r++);
-        grid.add(label("Labour per piece (TRY)", "field-label"), 0, r); grid.add(labour, 1, r++);
+        grid.add(label(labourFromOperations ? "Labour per piece (from operations)" : "Labour per piece (TRY)", "field-label"), 0, r); grid.add(labour, 1, r++);
         grid.add(label("Overhead (% of materials + labour)", "field-label"), 0, r); grid.add(overhead, 1, r++);
         grid.add(label("Target margin (%)", "field-label"), 0, r); grid.add(target, 1, r);
         var error = label("", "error"); error.setWrapText(true);
@@ -202,13 +205,127 @@ final class CommercialScreens {
                     col("Line total", l -> l.lineTotalMinor() == null ? "—" : Display.money(l.lineTotalMinor(), l.currency())),
                     col("Revenue (TRY)", l -> Display.lira(l.revenueBaseMinor())), col("Unit cost", l -> Display.lira(l.unitCostMinor())),
                     col("Margin", l -> Display.margin(l.marginBp())));
-            box.getChildren().setAll(metrics, panel("Prices and margin per line", lines, note((profit.locked()
+            var quote = button("Quotation PDF", "primary", () -> quotation(orderId));
+            quote.setDisable(profit.lines().stream().noneMatch(l -> l.unitPriceMinor() != null));
+            box.getChildren().setAll(new HBox(10, quote, label("A4 quotation with styles, size breakdown, prices and totals for the customer.", "form-hint")),
+                    metrics, panel("Prices and margin per line", lines, note((profit.locked()
                     ? "Exchange rates and unit costs were frozen when the order was confirmed."
                     : "Draft: prices follow the quantity breaks and today's rates; they are frozen on confirmation.")
                     + (profit.complete() ? "" : " Lines without a price list, rate or complete cost are excluded from the totals.")
                     + " Fabric the customer supplied from their own warehouse is not costed.")));
         });
         return box;
+    }
+
+    // ------------------------------------------------------------------ quotation PDF
+
+    private void quotation(long orderId) {
+        var chooser = new javafx.stage.FileChooser(); chooser.setTitle("Save quotation");
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF document", "*.pdf"));
+        chooser.setInitialFileName("quotation-" + orderId + ".pdf");
+        var file = chooser.showSaveDialog(app.window());
+        if (file == null) return;
+        app.run(() -> { var quote = buildQuote(orderId); QuotationPdf.write(file.toPath(), quote); return quote; },
+                quote -> app.showNotice("Quotation saved: " + file.getName() + " (" + quote.lines().size() + " line(s))."));
+    }
+
+    /** Groups priced order lines by style, colour and price, listing the size breakdown in size-set order. */
+    QuotationPdf.Quote buildQuote(long orderId) {
+        var b = app.backend(); var s = app.session();
+        var order = b.orders().get(s, orderId);
+        var profit = b.pricing().orderProfit(s, orderId);
+        var specs = b.products().specs(s); var sizeSets = b.referenceData().sizeSets(s);
+        record Key(long product, String colour, String currency, long price) { }
+        var groups = new LinkedHashMap<Key, LinkedHashMap<String, Long>>();
+        var products = new HashMap<Long, Product>();
+        int unpriced = 0;
+        for (var line : profit.lines()) {
+            if (line.unitPriceMinor() == null) { unpriced++; continue; }
+            var variant = b.products().getVariant(s, line.variantId());
+            products.computeIfAbsent(variant.productId(), id -> b.products().get(s, id));
+            groups.computeIfAbsent(new Key(variant.productId(), variant.color(), line.currency(), line.unitPriceMinor()), k -> new LinkedHashMap<>())
+                    .merge(variant.size(), line.quantity(), Long::sum);
+        }
+        var lines = new ArrayList<QuotationPdf.Line>(); var totals = new TreeMap<String, Long>();
+        for (var entry : groups.entrySet()) {
+            var key = entry.getKey(); var product = products.get(key.product());
+            var spec = specs.get(key.product());
+            var order_ = spec == null || spec.sizeSetId() == null ? List.<String>of()
+                    : sizeSets.stream().filter(z -> z.id() == spec.sizeSetId()).findFirst().map(z -> z.sizes()).orElse(List.of());
+            var sizes = new ArrayList<>(entry.getValue().keySet());
+            sizes.sort(Comparator.comparingInt(size -> order_.indexOf(size) < 0 ? 999 : order_.indexOf(size)));
+            long quantity = entry.getValue().values().stream().mapToLong(Long::longValue).sum();
+            long amount = key.price() * quantity;
+            lines.add(new QuotationPdf.Line(product.name(), product.code(), Display.title(key.colour()),
+                    String.join(" · ", sizes.stream().map(size -> size + " " + Display.number(entry.getValue().get(size))).toList()),
+                    quantity, key.currency(), key.price(), amount));
+            totals.merge(key.currency(), amount, Long::sum);
+        }
+        boolean allConverted = profit.lines().stream().filter(l -> l.unitPriceMinor() != null).allMatch(l -> l.revenueBaseMinor() != null);
+        Long base = allConverted ? profit.lines().stream().filter(l -> l.revenueBaseMinor() != null).mapToLong(OrderProfitLine::revenueBaseMinor).sum() : null;
+        var rates = new ArrayList<String>();
+        for (var currency : totals.keySet()) if (!currency.equals(Money.BASE))
+            b.currencies().rateOn(s, currency, LocalDate.now()).ifPresent(rate -> rates.add("1 " + currency + " = ₺" + Display.rate(rate)));
+        String ratesNote = rates.isEmpty() ? null : (profit.locked() ? "TRY at the rates fixed on confirmation; today " : "TRY at today's rates: ") + String.join(" · ", rates);
+        var notes = new ArrayList<>(List.of("Prices are per piece and exclude VAT.",
+                "Quantity breaks apply to the total quantity of each style in this order.",
+                "This quotation is valid for 15 days from its date."));
+        if (unpriced > 0) notes.add(unpriced + " order line(s) without a price list are not included.");
+        var customer = b.customers().get(s, order.customerId()).name();
+        return new QuotationPdf.Quote(order.orderNumber(), customer, LocalDate.now(), 15, lines, totals, base, ratesNote, notes);
+    }
+
+    // ------------------------------------------------------------------ dashboard: commercial row
+
+    private record DashboardData(CommercialSummary month, Map<String, Long> rates) { }
+
+    /** Home screen row: this month's revenue, margin, draft pipeline, today's rates and top styles. */
+    Node dashboardRow() {
+        var box = new VBox(16);
+        var today = LocalDate.now();
+        app.run(() -> new DashboardData(app.backend().pricing().commercialSummary(app.session(), today.withDayOfMonth(1), today),
+                app.backend().currencies().todaysRates(app.session())), data -> {
+            var month = data.month();
+            var revenue = card("Revenue this month", Display.lira(month.revenueBaseMinor()), month.confirmedOrders() + " confirmed order(s)", "kpi-blue", "Orders", null);
+            var margin = card("Average margin", Display.margin(month.marginBp()), "on " + Display.lira(month.costedRevenueBaseMinor()) + " costed sales", "kpi-green", "Products",
+                    month.marginBp() == null ? null : Charts.ring(Math.max(0, month.marginBp()) / 10_000.0, 46, "arc-green"));
+            var pipeline = card("Draft pipeline", Display.lira(month.draftValueBaseMinor()), month.draftOrders() + " draft order(s) to confirm", "kpi-violet", "Orders", null);
+            var others = new ArrayList<String>();
+            String headline = null;
+            for (var code : List.of("USD", "EUR", "GBP")) if (data.rates().containsKey(code)) {
+                String text = Display.money(100, code).replace(".00", "") + " = " + Display.lira(Math.round(data.rates().get(code) / 10_000.0));
+                if (headline == null) headline = text; else others.add(text);
+            }
+            var rates = card("Today's rates", headline == null ? "No rates" : headline, headline == null ? "Add rates in Master Data → Currencies" : String.join("   ·   ", others), "kpi-amber", "Master Data", null);
+            var row = new HBox(16, revenue, margin, pipeline, rates);
+            row.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
+            box.getChildren().add(row);
+            if (!month.topProducts().isEmpty()) {
+                long best = month.topProducts().getFirst().revenueBaseMinor();
+                var list = new VBox(10);
+                for (var product : month.topProducts()) {
+                    var bar = Charts.bar(best == 0 ? 0 : (double) product.revenueBaseMinor() / best, "meter-teal"); HBox.setHgrow(bar, Priority.ALWAYS);
+                    var name = label(product.code() + " · " + product.name(), "muted"); name.setMinWidth(260); name.setMaxWidth(260);
+                    var value = label(Display.lira(product.revenueBaseMinor()), "grid-total"); value.setMinWidth(130); value.setAlignment(Pos.CENTER_RIGHT);
+                    var marginLabel = label(Display.margin(product.marginBp()) + " margin", "form-hint"); marginLabel.setMinWidth(100); marginLabel.setAlignment(Pos.CENTER_RIGHT);
+                    var line = new HBox(12, name, bar, value, marginLabel); line.setAlignment(Pos.CENTER_LEFT); list.getChildren().add(line);
+                }
+                var top = new VBox(14, new VBox(3, label("Top styles this month", "section-title"), label("Confirmed sales in TRY and their margin", "muted")), list);
+                top.getStyleClass().add("panel"); Motion.elevate(top);
+                box.getChildren().add(top);
+            }
+        });
+        return box;
+    }
+
+    private VBox card(String title, String value, String caption, String accent, String destination, Node extra) {
+        var head = new HBox(10, label(title, "kpi-title")); head.setAlignment(Pos.CENTER_LEFT);
+        var space = new Region(); HBox.setHgrow(space, Priority.ALWAYS); head.getChildren().add(space);
+        if (extra != null) head.getChildren().add(extra);
+        var card = new VBox(12, head, label(value, "kpi-value"), label(caption, "kpi-caption"));
+        card.getStyleClass().addAll("kpi", accent); card.setMaxWidth(Double.MAX_VALUE); card.setMinWidth(0);
+        card.setOnMouseClicked(e -> app.navigate(destination));
+        return Motion.hoverLift(Motion.elevate(card));
     }
 
     private static VBox money(String title, long minor) { return tile(title, Display.lira(minor)); }

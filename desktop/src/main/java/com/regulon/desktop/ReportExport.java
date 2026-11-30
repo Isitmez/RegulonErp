@@ -72,8 +72,21 @@ final class ReportExport {
                 var jpeg=new ByteArrayOutputStream();if(!ImageIO.write(image,"jpeg",jpeg))throw new IOException("JPEG encoder unavailable");pages.add(jpeg.toByteArray());
             }
         }finally{g.dispose();}
+        assemble(path,pages,1684,1190,842,595);
+    }
+
+    /** Writes rendered pages (all the same pixel size) as a PDF of {@code widthPt × heightPt} points per page. */
+    static void pdfImages(Path path,List<BufferedImage> images,int widthPt,int heightPt)throws IOException {
+        if(images.isEmpty())throw new IOException("A PDF needs at least one page");
+        var pages=new ArrayList<byte[]>();
+        for(var image:images){var jpeg=new ByteArrayOutputStream();if(!ImageIO.write(image,"jpeg",jpeg))throw new IOException("JPEG encoder unavailable");pages.add(jpeg.toByteArray());}
+        int w=images.getFirst().getWidth(),h=images.getFirst().getHeight();
+        atomic(path,p->assemble(p,pages,w,h,widthPt,heightPt));
+    }
+
+    private static void assemble(Path path,List<byte[]> pages,int widthPx,int heightPx,int widthPt,int heightPt)throws IOException {
         var objects=new ArrayList<byte[]>();objects.add(ascii("<< /Type /Catalog /Pages 2 0 R >>"));var kids=new StringBuilder();for(int i=0;i<pages.size();i++)kids.append(3+i*3).append(" 0 R ");objects.add(ascii("<< /Type /Pages /Count "+pages.size()+" /Kids ["+kids+"] >>"));
-        for(int i=0;i<pages.size();i++){int pageId=3+i*3;objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Im "+(pageId+2)+" 0 R >> >> /Contents "+(pageId+1)+" 0 R >>"));objects.add(stream("",ascii("q 842 0 0 595 0 0 cm /Im Do Q")));objects.add(stream("/Type /XObject /Subtype /Image /Width 1684 /Height 1190 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",pages.get(i)));}
+        for(int i=0;i<pages.size();i++){int pageId=3+i*3;objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+widthPt+" "+heightPt+"] /Resources << /XObject << /Im "+(pageId+2)+" 0 R >> >> /Contents "+(pageId+1)+" 0 R >>"));objects.add(stream("",ascii("q "+widthPt+" 0 0 "+heightPt+" 0 0 cm /Im Do Q")));objects.add(stream("/Type /XObject /Subtype /Image /Width "+widthPx+" /Height "+heightPx+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",pages.get(i)));}
         try(var out=new ByteArrayOutputStream()){out.write(ascii("%PDF-1.4\n"));var offsets=new ArrayList<Integer>();for(int i=0;i<objects.size();i++){offsets.add(out.size());out.write(ascii((i+1)+" 0 obj\n"));out.write(objects.get(i));out.write(ascii("\nendobj\n"));}int xref=out.size();out.write(ascii("xref\n0 "+(objects.size()+1)+"\n0000000000 65535 f \n"));for(int offset:offsets)out.write(ascii(String.format(Locale.ROOT,"%010d 00000 n \n",offset)));out.write(ascii("trailer << /Size "+(objects.size()+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF"));Files.write(path,out.toByteArray());}
     }
     private static byte[] ascii(String s){return s.getBytes(StandardCharsets.US_ASCII);}

@@ -49,7 +49,7 @@ final class ProductCatalog {
             var searchRow = new HBox(8, search, clear); searchRow.getStyleClass().add("catalog-search");
             var selectionHint = label("Select a product to open its product card.", "form-hint"); selectionHint.setWrapText(true);
             var catalog = new VBox(16, searchRow, list, selectionHint); catalog.getStyleClass().add("catalog-list"); HBox.setHgrow(catalog, Priority.ALWAYS); catalog.setMinWidth(340);
-            var details = new VBox(14); details.getStyleClass().add("catalog-detail"); details.setPrefWidth(540); details.setMinWidth(480);
+            var details = new VBox(14); details.getStyleClass().add("catalog-detail"); details.setPrefWidth(620); details.setMinWidth(560);
             body.getChildren().setAll(catalog, details);
             search.textProperty().addListener((obs, old, value) -> {
                 var selected = list.getSelectionModel().getSelectedItem();
