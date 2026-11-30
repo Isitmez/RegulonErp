@@ -10,7 +10,7 @@ Material quantities use integer thousandths of their base unit; garment quantiti
 
 ## Schema
 
-Current schema version: **13**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
+Current schema version: **14**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
 
 | Versions | Records |
 | --- | --- |
@@ -24,6 +24,7 @@ Current schema version: **13**. MigrationRunner validates contiguous versions, a
 | V011 | Sewing operations: seeded operation library (machine, standard minutes), product routings, costing settings (minute cost, efficiency) |
 | V012 | Production planning: sewing line capacity (operators, minutes per day, working days per week) |
 | V013 | Quality defects: seeded defect catalogue (category, critical/major/minor), defects logged per inspection, AQL audits |
+| V014 | Shipment packing: pieces per carton, gross/net weight, carrier and tracking number |
 
 Textile master data sits beside the base records in 1:1 detail tables, so records without detail keep working. A material card (`material_specs`, `material_compositions`) holds category, knit/woven construction, structure, g/m², width (mm), shrinkage (per-mille) and a fibre composition that totals 100 %. A product technical card (`product_specs`) holds garment type, target group, fit, neckline, sleeve, main fabric (must be a FABRIC card) and size set. Measurement charts (`product_measurements`) store millimetres per point and size. Variants can be generated as size × colour from the palette (SKU `PRODUCT-SIZE-COLOURCODE`), and per-size recipes create one BOM version per variant from the main fabric plus shared trims.
 
@@ -34,6 +35,8 @@ Sewing operations (`com.regulon.routing`) keep a library of operations with stan
 Production planning: `ProductionService.planOrder` creates a production order for every unplanned line of a confirmed order in one transaction (latest non-empty BOM, remaining quantity, generated `PR-0001` numbers) and chains them on the sewing line: working days = quantity × SAM ÷ efficiency over operators × minutes per day (five days for products without operations), skipping non-working days. `Numbering` suggests the next `PREFIX-0001` number per document type from existing numeric suffixes. `CuttingService.autoAllocate` reserves every BOM material a batch still needs, customer-owned stock of the production's customer first, then the oldest company lots, with an optional waste allowance for metre/kilogram materials; `suggestConsumption` pre-fills completion so useful consumption equals the BOM exactly.
 
 Quality defects: a seeded defect catalogue classifies defects by category and severity. `QualityService.recordInspection` logs defect counts on an inspection (accumulating), optionally an AQL audit and optionally a decision in one transaction; rejected pieces need at least one defect and their rejection reason is composed from the defects. The audit uses single sampling, normal inspection, general level II (ISO 2859-1 tables I and II-A) for AQL 0.65–6.5: the sample is the larger of the major and minor plans (capped at the lot), critical defects always fail, major and minor fail at their rejection numbers. `stats` gives first-pass yield, audit verdicts, a defect Pareto, categories and products for a period; `work` lists sewn pieces to inspect and inspections awaiting a decision.
+
+Shipping: `ShipmentService.prepare` creates a draft shipment with all its items and packing in one transaction, limited to approved stock that is not on another draft and to what the order lines still need. Cartons are counted per shipment line (pieces ÷ pieces per carton, rounded up). `overview` lists orders with unassigned approved stock and shipments by stage: DRAFT, IN_TRANSIT (posted, not delivered), DELIVERED or CANCELLED.
 
 Order lines reference product variants. Production uses an order line and immutable BOM snapshot. Cutting consumes allocated material lots; sewing feeds quality inspection; approved stock can be shipped. Shipment posting changes stock and order fulfillment atomically.
 

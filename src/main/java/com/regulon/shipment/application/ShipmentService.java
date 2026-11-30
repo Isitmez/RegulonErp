@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
@@ -119,6 +120,88 @@ public final class ShipmentService {
                 orders.history(connection,order.id(),order.status(),next,actor);
             }
             return shipment(connection,shipmentId);
+        });
+    }
+
+    // ------------------------------------------------------------------ one-step preparation, packing and overview
+
+    /** Approved stock of an order that can still be shipped, with what draft shipments already hold. */
+    public List<ShippableStock> shippable(Session session,long orderId) {
+        id(orderId);
+        return transactions.inTransaction(c -> { authorization.require(c,session,Permission.READ_OPERATIONS); order(c,orderId); return shipments.shippable(c,orderId); });
+    }
+
+    /**
+     * Creates a draft shipment with all its items and packing in one transaction. Items are approved stock id → pieces;
+     * pieces may not exceed the free approved stock (not on other drafts) nor what the order lines still need.
+     */
+    public Shipment prepare(Session session,String shipmentNumber,long orderId,Map<Long,Long> items,Packing packing) {
+        String number=code(shipmentNumber); id(orderId); Objects.requireNonNull(packing,"packing");
+        if(items==null||items.isEmpty()||items.size()>500) invalid("Choose 1 to 500 stock lines");
+        var wanted=new java.util.LinkedHashMap<Long,Long>();
+        for(var entry:items.entrySet()) { if(entry.getKey()==null||entry.getValue()==null) invalid("Every line needs stock and pieces"); id(entry.getKey());
+            if(entry.getValue()!=0) { quantity(entry.getValue()); wanted.put(entry.getKey(),entry.getValue()); } }
+        if(wanted.isEmpty()) invalid("Enter pieces for at least one line");
+        return transactions.inTransaction(connection -> {
+            long actor=authorization.require(connection,session,Permission.MANAGE_SHIPMENTS);
+            openOrder(order(connection,orderId));
+            var stock=new HashMap<Long,ShippableStock>(); for(var s:shipments.shippable(connection,orderId)) stock.put(s.finishedStockId(),s);
+            var byLine=new HashMap<Long,Long>(); var lineRemaining=new HashMap<Long,Long>(); var lineDrafts=new HashMap<Long,Long>();
+            for(var s:stock.values()) { lineRemaining.put(s.orderLineId(),s.lineRemaining()); lineDrafts.merge(s.orderLineId(),s.inDrafts(),Math::addExact); }
+            for(var entry:wanted.entrySet()) {
+                var s=stock.get(entry.getKey());
+                if(s==null) rule("Stock line does not belong to this order or has nothing left to ship");
+                if(entry.getValue()>s.available()-s.inDrafts()) rule("Pieces exceed the free approved stock of "+s.sku());
+                byLine.merge(s.orderLineId(),entry.getValue(),Math::addExact);
+            }
+            for(var entry:byLine.entrySet())
+                if(entry.getValue()>lineRemaining.get(entry.getKey())-lineDrafts.getOrDefault(entry.getKey(),0L)) rule("Pieces exceed what the order line still needs");
+            long shipmentId=shipments.insert(connection,number,orderId,actor);
+            for(var entry:wanted.entrySet()) shipments.insertItem(connection,shipmentId,entry.getKey(),entry.getValue());
+            shipments.savePacking(connection,shipmentId,packing);
+            ActivityRepository.record(connection,actor,"Shipments","PREPARED",number,wanted.size()+" line(s); "+wanted.values().stream().mapToLong(Long::longValue).sum()+" pieces");
+            return shipment(connection,shipmentId);
+        });
+    }
+
+    /** Sets cartons, weights, carrier and tracking number; allowed until the shipment is cancelled. */
+    public Packing savePacking(Session session,long shipmentId,Packing packing) {
+        id(shipmentId); Objects.requireNonNull(packing,"packing");
+        return transactions.inTransaction(c -> {
+            long actor=authorization.require(c,session,Permission.MANAGE_SHIPMENTS);
+            var shipment=shipment(c,shipmentId);
+            if(shipment.status()==ShipmentStatus.CANCELLED) rule("Cancelled shipment cannot be changed");
+            shipments.savePacking(c,shipmentId,packing);
+            ActivityRepository.record(c,actor,"Shipments","PACKING_SAVED",shipment.shipmentNumber(),packing.piecesPerCarton()+" pcs/carton"+(packing.tracking()==null?"":"; "+packing.tracking()));
+            return shipments.packing(c,shipmentId).orElseThrow();
+        });
+    }
+
+    public Optional<Packing> packing(Session session,long shipmentId) {
+        id(shipmentId);
+        return transactions.inTransaction(c -> { authorization.require(c,session,Permission.READ_OPERATIONS); shipment(c,shipmentId); return shipments.packing(c,shipmentId); });
+    }
+
+    /** Shipment items with style, colour and size, in packing order. */
+    public List<ShipmentLine> lines(Session session,long shipmentId) {
+        id(shipmentId);
+        return transactions.inTransaction(c -> { authorization.require(c,session,Permission.READ_OPERATIONS); shipment(c,shipmentId); return shipments.lines(c,shipmentId); });
+    }
+
+    /** Orders with unassigned approved stock and the latest shipments with delivery and packing. */
+    public ShippingOverview overview(Session session) {
+        return transactions.inTransaction(c -> {
+            authorization.require(c,session,Permission.READ_OPERATIONS);
+            var rows=new java.util.ArrayList<ShippingOverview.ShipmentRow>();
+            for(var head:shipments.boardHeads(c,300)) {
+                var shipment=shipment(c,head.id()); var packing=shipments.packing(c,head.id()).orElse(null);
+                long pieces=shipment.items().stream().mapToLong(ShipmentItem::quantity).sum();
+                long cartons=packing==null?0:shipments.lines(c,head.id()).stream().mapToLong(l -> packing.cartons(l.quantity())).sum();
+                String stage=switch(shipment.status()){case DRAFT->"DRAFT";case CANCELLED->"CANCELLED";case POSTED->head.deliveredAt()==null?"IN_TRANSIT":"DELIVERED";};
+                rows.add(new ShippingOverview.ShipmentRow(shipment,head.orderNumber(),head.customer(),pieces,stage,head.receiver(),head.address(),
+                        head.plannedDispatch()==null?null:java.time.LocalDate.parse(head.plannedDispatch()),head.deliveredAt(),packing,cartons));
+            }
+            return new ShippingOverview(shipments.readyOrders(c),rows);
         });
     }
 
