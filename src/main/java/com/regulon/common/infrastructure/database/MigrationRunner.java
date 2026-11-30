@@ -56,7 +56,8 @@ public final class MigrationRunner {
                 load(7, "returns_subcontract", "/db/migration/V007__returns_subcontract.sql"),
                 load(8, "workflow_completion", "/db/migration/V008__workflow_completion.sql"),
                 load(9, "textile_master_data", "/db/migration/V009__textile_master_data.sql"),
-                load(10, "commercial_data", "/db/migration/V010__commercial_data.sql"));
+                load(10, "commercial_data", "/db/migration/V010__commercial_data.sql"),
+                load(11, "sewing_operations", "/db/migration/V011__sewing_operations.sql"));
     }
 
     /** Read-only compatibility check for backup/restore; never creates history or migrates a source. */

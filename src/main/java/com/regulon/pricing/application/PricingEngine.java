@@ -52,7 +52,8 @@ public final class PricingEngine {
     /** Unit cost of a variant from its latest BOM. Materials in {@code customerSupplied} cost nothing. */
     public VariantCost variantCost(Connection c, PricingRepository.VariantRow variant, ProductPricing pricing,
                                    Map<Long, MaterialCost> costs, Set<Long> customerSupplied) throws SQLException {
-        long labour = pricing == null ? 0 : pricing.labourCostMinor();
+        var sam = repository.routingSam(c, variant.productId());
+        long labour = sam.isPresent() ? repository.costSettings(c).labourMinor(sam.get()) : pricing == null ? 0 : pricing.labourCostMinor();
         int overheadBp = pricing == null ? 0 : pricing.overheadBp();
         var bom = repository.latestBom(c, variant.id());
         long materials = 0;
@@ -97,7 +98,9 @@ public final class PricingEngine {
             }
             tiers.add(new TierMargin(tier.minQuantity(), tier.unitPriceMinor(), base, low, high));
         }
-        return new PricingSheet(productId, pricing, rate, variants, maxCost, suggested, tiers);
+        var sam = repository.routingSam(c, productId);
+        Long routingLabour = sam.isPresent() ? repository.costSettings(c).labourMinor(sam.get()) : null;
+        return new PricingSheet(productId, pricing, rate, variants, maxCost, suggested, tiers, sam.orElse(null), routingLabour);
     }
 
     // ------------------------------------------------------------------ orders

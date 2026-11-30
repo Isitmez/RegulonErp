@@ -10,7 +10,7 @@ Material quantities use integer thousandths of their base unit; garment quantiti
 
 ## Schema
 
-Current schema version: **10**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
+Current schema version: **11**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
 
 | Versions | Records |
 | --- | --- |
@@ -21,10 +21,13 @@ Current schema version: **10**. MigrationRunner validates contiguous versions, a
 | V008 | Activity history, return quality/replacements, subcontract sewing/cost integration |
 | V009 | Textile master data: colours, size sets, material and product technical cards, fibre composition, measurement charts |
 | V010 | Commercial data: currencies and exchange rates, material costs, purchase currency and prices, product price lists with quantity tiers, order line price snapshots, customer-owned warehouses, material colours |
+| V011 | Sewing operations: seeded operation library (machine, standard minutes), product routings, costing settings (minute cost, efficiency) |
 
 Textile master data sits beside the base records in 1:1 detail tables, so records without detail keep working. A material card (`material_specs`, `material_compositions`) holds category, knit/woven construction, structure, g/m², width (mm), shrinkage (per-mille) and a fibre composition that totals 100 %. A product technical card (`product_specs`) holds garment type, target group, fit, neckline, sleeve, main fabric (must be a FABRIC card) and size set. Measurement charts (`product_measurements`) store millimetres per point and size. Variants can be generated as size × colour from the palette (SKU `PRODUCT-SIZE-COLOURCODE`), and per-size recipes create one BOM version per variant from the main fabric plus shared trims.
 
 Commercial data follows the same side-table pattern (`com.regulon.pricing`). TRY is the base currency; other currencies need a daily rate, and conversions use the latest rate on or before the date. Purchase orders carry a currency and unit prices; placing locks the rate and goods receipt sets the material's TRY cost (`material_costs`). A product price list has quantity tiers in one currency plus labour per piece and an overhead share; variant cost is the latest BOM × material costs + labour + overhead, from which tier margins, a target-margin price and bulk repricing are derived. Draft order lines are priced from the tier matching the product's total quantity in the order, and confirmation freezes the rate and unit cost per line. A warehouse can belong to a customer: its stock cannot be bought into or leave that customer's warehouses, is cut only for that customer's orders, and is not costed in that customer's orders. Design: [commercial data](superpowers/specs/2026-11-30-commercial-data-design.md).
+
+Sewing operations (`com.regulon.routing`) keep a library of operations with standard allowed minutes (SAM, thousandths of a minute) and one ordered routing per product; steps copy name, machine and SAM so a product can deviate from the library, and standard routings per garment type are a code table of library codes. When a product has a routing, its labour per piece is total SAM × minute cost ÷ line efficiency (`costing_settings`); otherwise the price list's manual labour applies. Draft orders can be edited per product as a size × colour grid (`OrderService.setProductQuantities`), which reconciles all of that product's lines and reprices once. Design: [easy entry](superpowers/specs/2026-11-30-easy-entry-design.md).
 
 Order lines reference product variants. Production uses an order line and immutable BOM snapshot. Cutting consumes allocated material lots; sewing feeds quality inspection; approved stock can be shipped. Shipment posting changes stock and order fulfillment atomically.
 

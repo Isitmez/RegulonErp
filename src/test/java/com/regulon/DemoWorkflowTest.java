@@ -107,6 +107,11 @@ class DemoWorkflowTest {
             assertEquals(560L, profit.lines().getFirst().unitPriceMinor(), "600 tees hit the 500+ tier");
             var polo = orders.stream().filter(o -> o.orderNumber().equals("DEMO-SO-POLO-02")).findFirst().orElseThrow();
             assertEquals(650L, backend.pricing().orderProfit(admin, polo.id()).lines().getFirst().unitPriceMinor(), "360 polos hit the 300+ tier");
+            assertEquals(3, backend.routing().totalSam(admin).size(), "tee, polo and sweatshirt have sewing operations");
+            var today = java.time.LocalDate.now();
+            var summary = backend.pricing().commercialSummary(admin, today.withDayOfMonth(1), today);
+            assertTrue(summary.revenueBaseMinor() > 0 && summary.marginBp() > 0 && summary.draftValueBaseMinor() > 0);
+            assertTrue(summary.topProducts().size() >= 2, "tees and sweatshirts were sold");
         } finally { backend.auth().logout(admin); }
     }
 }

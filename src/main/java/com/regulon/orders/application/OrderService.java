@@ -74,6 +74,45 @@ public final class OrderService {
         });
     }
 
+    /**
+     * Sets the quantities of one product's variants in a draft order in a single step, as entered in the size × colour
+     * grid: a positive quantity adds or updates the line, zero removes it. Variants not in the map are left unchanged.
+     * Prices are recalculated once at the end.
+     */
+    public List<OrderLine> setProductQuantities(Session session, long orderId, long productId, java.util.Map<Long, Long> quantities) {
+        id(orderId); id(productId);
+        if (quantities == null || quantities.isEmpty() || quantities.size() > 500) invalid("Enter quantities for 1 to 500 variants");
+        var values = new java.util.LinkedHashMap<Long, Long>();
+        for (var entry : quantities.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) invalid("Every grid cell needs a variant and a quantity");
+            id(entry.getKey());
+            long quantity = entry.getValue();
+            if (quantity != 0) new OrderLine(0, orderId, entry.getKey(), quantity);
+            values.put(entry.getKey(), quantity);
+        }
+        return transactions.inTransaction(c -> {
+            long actor=authorization.require(c,session,Permission.MANAGE_ORDERS);
+            CustomerOrder order=orders.find(c,orderId).orElseThrow(() -> missing("Order")); draft(order);
+            for (long variantId : values.keySet()) {
+                var variant=variants.find(c,variantId).orElseThrow(() -> missing("Product variant"));
+                if (variant.productId()!=productId) invalid("Variant #"+variantId+" belongs to another product");
+            }
+            var existing=new java.util.HashMap<Long, OrderLine>();
+            for (var line : orders.lines(c,orderId)) existing.put(line.variantId(), line);
+            int added=0, changed=0, removed=0;
+            for (var entry : values.entrySet()) {
+                var line=existing.get(entry.getKey()); long quantity=entry.getValue();
+                if (line==null) { if (quantity>0) { orders.insertLine(c,orderId,entry.getKey(),quantity); added++; } }
+                else if (quantity==0) { pricing.forgetLine(c,line.id()); orders.removeLine(c,line.id()); removed++; }
+                else if (quantity!=line.quantity()) { orders.updateLine(c,new OrderLine(line.id(),orderId,line.variantId(),quantity)); changed++; }
+            }
+            pricing.repriceOrder(c,orderId);
+            orders.history(c,orderId,OrderStatus.DRAFT,OrderStatus.DRAFT,actor);
+            record(c,actor,"Orders","GRID_SAVED",order.orderNumber(),"Product #"+productId+"; "+added+" added, "+changed+" changed, "+removed+" removed");
+            return orders.lines(c,orderId);
+        });
+    }
+
     public CustomerOrder confirm(Session session,long orderId) { return transition(session,orderId,OrderStatus.CONFIRMED); }
     public CustomerOrder cancel(Session session,long orderId) { return transition(session,orderId,OrderStatus.CANCELLED); }
 

@@ -78,6 +78,7 @@ public final class Backend {
     private final com.regulon.masterdata.application.ReferenceDataService referenceData;
     private final com.regulon.pricing.application.CurrencyService currencies;
     private final com.regulon.pricing.application.PricingService pricing;
+    private final com.regulon.routing.application.RoutingService routing;
 
     private Backend(TransactionManager transactions,SqliteConnectionFactory connections) {
         this.transactions = transactions;
@@ -95,6 +96,7 @@ public final class Backend {
         var pricingEngine = new com.regulon.pricing.application.PricingEngine(pricingRepository, java.time.Clock.systemDefaultZone());
         currencies = new com.regulon.pricing.application.CurrencyService(transactions, authorization, pricingRepository, pricingEngine);
         pricing = new com.regulon.pricing.application.PricingService(transactions, authorization, pricingRepository, pricingEngine);
+        routing = new com.regulon.routing.application.RoutingService(transactions, authorization, new com.regulon.routing.persistence.RoutingRepository());
         var referenceRepository = new com.regulon.masterdata.persistence.ReferenceDataRepository();
         referenceData = new com.regulon.masterdata.application.ReferenceDataService(transactions, authorization, referenceRepository);
         var materialSpecRepository = new com.regulon.inventory.persistence.MaterialSpecRepository();
@@ -173,4 +175,5 @@ public final class Backend {
     public com.regulon.masterdata.application.ReferenceDataService referenceData() { return referenceData; }
     public com.regulon.pricing.application.CurrencyService currencies() { return currencies; }
     public com.regulon.pricing.application.PricingService pricing() { return pricing; }
+    public com.regulon.routing.application.RoutingService routing() { return routing; }
 }

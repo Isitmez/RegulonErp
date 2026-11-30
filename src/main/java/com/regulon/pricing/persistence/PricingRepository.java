@@ -165,6 +165,40 @@ public final class PricingRepository {
                 WHERE o.customer_id=? ORDER BY l.material_id""", r -> r.getLong(1), customerId);
     }
 
+    // ------------------------------------------------------------------ labour from sewing operations
+
+    public CostSettings costSettings(Connection c) throws SQLException {
+        return Sql.one(c, "SELECT minute_cost_minor, efficiency_bp FROM costing_settings WHERE id=1",
+                r -> new CostSettings(r.getLong(1), r.getInt(2))).orElse(new CostSettings(0, 10_000));
+    }
+
+    public void saveCostSettings(Connection c, CostSettings settings) throws SQLException {
+        Sql.update(c, """
+                INSERT INTO costing_settings(id, minute_cost_minor, efficiency_bp) VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET minute_cost_minor=excluded.minute_cost_minor, efficiency_bp=excluded.efficiency_bp""",
+                settings.minuteCostMinor(), settings.efficiencyBp());
+    }
+
+    /** Total SAM (thousandths of a minute) of the product's routing, empty when it has no operations. */
+    public Optional<Long> routingSam(Connection c, long productId) throws SQLException {
+        long count = Sql.number(c, "SELECT COUNT(*) FROM product_operations WHERE product_id=?", productId);
+        return count == 0 ? Optional.empty() : Optional.of(Sql.number(c, "SELECT SUM(sam_milli) FROM product_operations WHERE product_id=?", productId));
+    }
+
+    public record OrderInPeriod(long id, String status) { }
+
+    public List<OrderInPeriod> ordersCreated(Connection c, LocalDate from, LocalDate to) throws SQLException {
+        return Sql.list(c, """
+                SELECT id, status FROM customer_orders WHERE substr(created_at,1,10) BETWEEN ? AND ? AND status<>'CANCELLED'
+                ORDER BY id LIMIT 2000""", r -> new OrderInPeriod(r.getLong(1), r.getString(2)), from, to);
+    }
+
+    public record ProductName(long id, String code, String name) { }
+
+    public Optional<ProductName> product(Connection c, long productId) throws SQLException {
+        return Sql.one(c, "SELECT id, code, name FROM products WHERE id=?", r -> new ProductName(r.getLong(1), r.getString(2), r.getString(3)), productId);
+    }
+
     // ------------------------------------------------------------------ order snapshots
 
     public record OrderLineRow(long lineId, long variantId, long productId, String sku, long quantity) { }
