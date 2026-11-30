@@ -24,7 +24,7 @@ final class QuotationPdf {
     }
 
     private static final int W = 1240, H = 1754, M = 90, ROW = 66, TABLE_TOP = 420, PAGE_BOTTOM = 1560;
-    private static final Color NAVY = new Color(11, 18, 32), INK = new Color(22, 38, 60), GREY = new Color(100, 116, 139), BLUE = new Color(30, 94, 255),
+    static final Color NAVY = new Color(11, 18, 32), INK = new Color(22, 38, 60), GREY = new Color(100, 116, 139), BLUE = new Color(30, 94, 255),
             GREEN = new Color(18, 196, 139), LINE = new Color(230, 234, 242), HEAD = new Color(238, 243, 255), STRIPE = new Color(250, 251, 254), PANEL = new Color(243, 246, 252);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
@@ -133,7 +133,7 @@ final class QuotationPdf {
         } finally { g.dispose(); }
     }
 
-    private static Graphics2D graphics(BufferedImage image) {
+    static Graphics2D graphics(BufferedImage image) {
         var g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -142,18 +142,18 @@ final class QuotationPdf {
     }
 
     /** The brand font when it has every glyph, otherwise the platform sans-serif of the same style and size. */
-    private static Font usable(Font font, String text) {
+    static Font usable(Font font, String text) {
         return font.canDisplayUpTo(text) == -1 ? font : new Font(Font.SANS_SERIF, font.getStyle() | (font.getFontName().contains("Bold") ? Font.BOLD : 0), font.getSize());
     }
 
-    private static void text(Graphics2D g, String text, Font font, int x, int y) { g.setFont(usable(font, text)); g.drawString(text, x, y); }
+    static void text(Graphics2D g, String text, Font font, int x, int y) { g.setFont(usable(font, text)); g.drawString(text, x, y); }
 
-    private static void right(Graphics2D g, String text, Font font, int x, int y) {
+    static void right(Graphics2D g, String text, Font font, int x, int y) {
         var f = usable(font, text); g.setFont(f); g.drawString(text, x - g.getFontMetrics(f).stringWidth(text), y);
     }
 
     /** Splits "S 120 · M 160 · …" into at most two lines at the separators. */
-    private static List<String> wrap(Graphics2D g, String text, Font font, int width) {
+    static List<String> wrap(Graphics2D g, String text, Font font, int width) {
         var metrics = g.getFontMetrics(usable(font, text));
         if (metrics.stringWidth(text) <= width) return List.of(text);
         var parts = text.split(" · ");
@@ -167,7 +167,7 @@ final class QuotationPdf {
         return i >= parts.length ? List.of(first.toString()) : List.of(first.toString(), String.join(" · ", java.util.Arrays.copyOfRange(parts, i, parts.length)));
     }
 
-    private static String clip(Graphics2D g, String text, Font font, int width) {
+    static String clip(Graphics2D g, String text, Font font, int width) {
         var metrics = g.getFontMetrics(usable(font, text));
         if (metrics.stringWidth(text) <= width) return text;
         var result = new StringBuilder(text);
@@ -176,7 +176,7 @@ final class QuotationPdf {
     }
 
     /** Plus Jakarta Sans from the application resources, with a sans-serif fallback. */
-    private static final class Fonts {
+    static final class Fonts {
         static final Font REGULAR = load("PlusJakartaSans-Regular.ttf", Font.PLAIN);
         static final Font BOLD = load("PlusJakartaSans-Bold.ttf", Font.BOLD);
         static final Font EXTRABOLD = load("PlusJakartaSans-ExtraBold.ttf", Font.BOLD);

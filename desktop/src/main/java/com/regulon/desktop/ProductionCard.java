@@ -87,7 +87,7 @@ final class ProductionCard {
             content.getChildren().add(banner);
         } else if (d.lane() == ProductionBoard.Lane.READY) {
             var banner = new VBox(8, label("READY", "eyebrow"), new HBox(10, label(Display.number(o.finishedAvailableQuantity()) + " approved pieces are waiting for shipment.", "section-title"),
-                    button("Go to shipments", "primary", () -> app.navigate("Shipments"))));
+                    button("Prepare shipment", "primary", () -> new ShipmentDialog(app).open(item.orderId(), () -> app.navigate("Shipments")))));
             banner.getStyleClass().add("next-banner"); content.getChildren().add(banner);
         }
 
