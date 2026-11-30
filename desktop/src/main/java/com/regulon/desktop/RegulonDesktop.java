@@ -349,7 +349,7 @@ public final class RegulonDesktop extends Application {
             case "Reports" -> new ReportCenter(this).show();
             case "Home" -> dashboard();
             case "Orders" -> orders();
-            case "Production Planning" -> productions(0);
+            case "Production Planning" -> new ProductionBoard(this).show();
             case "Inventory & Warehouses" -> inventory();
             case "Products" -> catalog.show();
             case "Model & Collections" -> new CollectionReturnScreens(this).collections();
@@ -468,6 +468,13 @@ public final class RegulonDesktop extends Application {
         var create = button("+ New order", "primary", modules::createOrder); create.setVisible(can(Permission.MANAGE_ORDERS)); create.setManaged(can(Permission.MANAGE_ORDERS));
         content.getChildren().addAll(new HBox(12, term, status, search, create), panel("Order register", table), new HBox(12, previous, next, count, open));
         load.run();
+    }
+
+    void productionDetail(long id) {
+        section = "Production Planning";
+        markActive(section);
+        viewVersion++;
+        new ProductionCard(this).show(id);
     }
 
     void orderDetail(long id) {

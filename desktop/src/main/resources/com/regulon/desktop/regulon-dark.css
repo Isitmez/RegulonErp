@@ -211,3 +211,37 @@
 .grid-total { -fx-text-fill: #C8D2E3; }
 .grid-grand { -fx-text-fill: #7FA2FF; }
 .grid-colour { -fx-text-fill: #E6EBF5; }
+
+/* production board, timeline and work order */
+.view-switch { -fx-background-color: #111A2C; }
+.view-toggle { -fx-text-fill: #8C9AB3; }
+.view-toggle:hover { -fx-text-fill: #E6EBF5; }
+.view-toggle:selected { -fx-background-color: #1C2740; -fx-text-fill: #9DB8FF; }
+.stat-tile { -fx-background-color: #111827; -fx-border-color: #233047; }
+.stat-value { -fx-text-fill: #E6EBF5; }
+.board-column { -fx-background-color: #0D1424; }
+.board-title { -fx-text-fill: #E6EBF5; }
+.board-count { -fx-background-color: #1C2740; -fx-text-fill: #C8D2E3; }
+.board-card { -fx-background-color: #111827; -fx-border-color: #233047; }
+.board-card:hover { -fx-border-color: #4C7BFF; }
+.board-number { -fx-text-fill: #7FA2FF; }
+.board-product { -fx-text-fill: #E6EBF5; }
+.board-detail { -fx-text-fill: #C8D2E3; }
+.board-meter { -fx-text-fill: #8C9AB3; }
+.badge-late { -fx-background-color: #3B1518; -fx-text-fill: #FCA5A5; }
+.badge-risk { -fx-background-color: #3A2410; -fx-text-fill: #FDBA74; }
+.badge-soon { -fx-background-color: #33300F; -fx-text-fill: #FDE68A; }
+.gantt { -fx-background-color: #111827; }
+.gantt-off { -fx-fill: #0D1424; }
+.gantt-grid { -fx-stroke: #1C2740; }
+.gantt-day { -fx-text-fill: #5F6E89; }
+.gantt-month { -fx-text-fill: #C8D2E3; }
+.gantt-label { -fx-text-fill: #E6EBF5; }
+.gantt-progress { -fx-fill: white; -fx-opacity: 0.45; }
+.next-banner { -fx-background-color: linear-gradient(to right, #12203E, #0F2A24); -fx-border-color: #24365E; }
+.step-todo { -fx-background-color: #1C2740; -fx-text-fill: #8C9AB3; }
+.step-title { -fx-text-fill: #C8D2E3; }
+.step-title-current { -fx-text-fill: #9DB8FF; }
+.step-line { -fx-background-color: #233047; }
+.plan-late { -fx-text-fill: #FCA5A5; }
+.plan-ok { -fx-text-fill: #6EE7B7; }

@@ -92,13 +92,13 @@ public final class ProductionRepository {
     /** Open (not cancelled) production orders with order, customer, product and due date, in planned-start order. */
     public List<BoardItem> board(Connection c) throws SQLException {
         return Sql.list(c, """
-                SELECT p.*, o.id AS order_id, o.order_number, cu.name AS customer, v.product_id, pr.code AS product_code, pr.name AS product_name,
+                SELECT p.*, o.id AS order_id, o.order_number, o.customer_id, cu.name AS customer, v.product_id, pr.code AS product_code, pr.name AS product_name,
                        v.sku, v.size, v.color, s.due_date
                 FROM production_orders p JOIN order_lines l ON l.id=p.order_line_id JOIN customer_orders o ON o.id=l.order_id
                 JOIN customers cu ON cu.id=o.customer_id JOIN product_variants v ON v.id=l.variant_id JOIN products pr ON pr.id=v.product_id
                 LEFT JOIN order_schedule s ON s.order_id=o.id
                 WHERE p.status<>'CANCELLED' ORDER BY p.planned_start, p.id LIMIT 500""",
-                r -> new BoardItem(map(r), r.getLong("order_id"), r.getString("order_number"), r.getString("customer"), r.getLong("product_id"),
+                r -> new BoardItem(map(r), r.getLong("order_id"), r.getString("order_number"), r.getLong("customer_id"), r.getString("customer"), r.getLong("product_id"),
                         r.getString("product_code"), r.getString("product_name"), r.getString("sku"), r.getString("size"), r.getString("color"),
                         r.getString("due_date") == null ? null : LocalDate.parse(r.getString("due_date"))));
     }
