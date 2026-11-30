@@ -5,6 +5,8 @@ import com.regulon.support.BackendTest;
 import org.junit.jupiter.api.Test;
 
 import com.regulon.inventory.domain.*;
+import com.regulon.products.domain.*;
+import com.regulon.security.domain.Role;
 import java.util.List;
 import java.util.Map;
 
@@ -97,5 +99,96 @@ class TextileMasterDataTest extends BackendTest {
         backend.materials().saveSpec(admin, jersey(id));
         fails(ErrorCode.BUSINESS_RULE, () -> backend.materials().update(admin, id, "FAB-1", "Single jersey", MaterialUnit.PIECE));
         assertEquals(MaterialUnit.KILOGRAM, backend.materials().update(admin, id, "FAB-1", "Single jersey", MaterialUnit.KILOGRAM).unit());
+    }
+
+    // ------------------------------------------------------------------ product cards and measurement charts
+
+    protected long sizeSet() {
+        return backend.referenceData().createSizeSet(admin, "ADULT", "Adult tops", List.of("S", "M", "L")).id();
+    }
+
+    protected ProductSpec tee(long product, Long fabric, Long sizeSet) {
+        return new ProductSpec(product, GarmentType.T_SHIRT, TargetGroup.UNISEX, Fit.REGULAR, Neckline.CREW, Sleeve.SHORT,
+                fabric, sizeSet, "SS27", "Basic crew-neck tee", "Wash at 30°C");
+    }
+
+    @Test
+    void productSpecRoundTrips() {
+        long fabric = fabric("FAB-1");
+        backend.materials().saveSpec(admin, jersey(fabric));
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        long set = sizeSet();
+        var saved = backend.products().saveSpec(admin, tee(product, fabric, set));
+        assertEquals(tee(product, fabric, set), saved);
+        assertEquals(saved, backend.products().spec(admin, product).orElseThrow());
+        assertEquals(Map.of(product, saved), backend.products().specs(admin));
+    }
+
+    @Test
+    void mainFabricMustBeFabric() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        long noSpec = fabric("FAB-1");
+        fails(ErrorCode.BUSINESS_RULE, () -> backend.products().saveSpec(admin, tee(product, noSpec, null)));
+        long label = backend.materials().create(admin, "LBL-1", "Label", MaterialUnit.PIECE).id();
+        backend.materials().saveSpec(admin, new MaterialSpec(label, MaterialCategory.LABEL, null, null, null, null, null, null, null, null, Map.of()));
+        fails(ErrorCode.BUSINESS_RULE, () -> backend.products().saveSpec(admin, tee(product, label, null)));
+    }
+
+    @Test
+    void measurementsReplaceWholeChart() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        backend.products().saveSpec(admin, tee(product, null, sizeSet()));
+        backend.products().saveMeasurements(admin, product, List.of(
+                new MeasurementRow("Chest width", "S", 480, 10), new MeasurementRow("Chest width", "M", 510, 10)));
+        var chart = backend.products().saveMeasurements(admin, product, List.of(
+                new MeasurementRow("Body length", "L", 720, 15), new MeasurementRow("Chest width", "M", 510, 10),
+                new MeasurementRow("Body length", "S", 680, 15)));
+        assertEquals(List.of(new MeasurementRow("Body length", "S", 680, 15), new MeasurementRow("Body length", "L", 720, 15),
+                new MeasurementRow("Chest width", "M", 510, 10)), chart);
+        assertEquals(chart, backend.products().measurements(admin, product));
+        fails(ErrorCode.INVALID_INPUT, () -> backend.products().saveMeasurements(admin, product, List.of(
+                new MeasurementRow("Chest width", "M", 510, 10), new MeasurementRow("chest width", "m", 500, 10))));
+    }
+
+    @Test
+    void measurementSizesMustBelongToSizeSet() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        backend.products().saveSpec(admin, tee(product, null, sizeSet()));
+        fails(ErrorCode.INVALID_INPUT, () -> backend.products().saveMeasurements(admin, product,
+                List.of(new MeasurementRow("Chest width", "XXXL", 600, 10))));
+    }
+
+    @Test
+    void measurementSizesAreCaseInsensitive() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        backend.products().saveSpec(admin, tee(product, null, sizeSet()));
+        var chart = backend.products().saveMeasurements(admin, product, List.of(new MeasurementRow("Chest width", "m", 510, 10)));
+        assertEquals("M", chart.getFirst().size());
+    }
+
+    @Test
+    void sizeSetChangeRejectedWhenChartUsesOtherSizes() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        backend.products().saveSpec(admin, tee(product, null, sizeSet()));
+        backend.products().saveMeasurements(admin, product, List.of(new MeasurementRow("Chest width", "L", 540, 10)));
+        long kids = backend.referenceData().createSizeSet(admin, "KIDS", "Kids", List.of("4Y", "6Y")).id();
+        fails(ErrorCode.BUSINESS_RULE, () -> backend.products().saveSpec(admin, tee(product, null, kids)));
+    }
+
+    @Test
+    void usedSizeSetLabelsAreLocked() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        long set = sizeSet();
+        backend.products().saveSpec(admin, tee(product, null, set));
+        fails(ErrorCode.BUSINESS_RULE, () -> backend.referenceData().updateSizeSet(admin, set, "ADULT", "Adult tops", List.of("S", "M")));
+        assertEquals("Adult tops renamed", backend.referenceData().updateSizeSet(admin, set, "ADULT", "Adult tops renamed", List.of("S", "M", "L")).name());
+    }
+
+    @Test
+    void readOnlyUserCannotSaveSpec() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        var viewer = user("viewer", Role.VIEWER);
+        fails(ErrorCode.AUTHORIZATION, () -> backend.products().saveSpec(viewer, tee(product, null, null)));
+        assertTrue(backend.products().spec(viewer, product).isEmpty());
     }
 }
