@@ -58,7 +58,8 @@ public final class MigrationRunner {
                 load(9, "textile_master_data", "/db/migration/V009__textile_master_data.sql"),
                 load(10, "commercial_data", "/db/migration/V010__commercial_data.sql"),
                 load(11, "sewing_operations", "/db/migration/V011__sewing_operations.sql"),
-                load(12, "production_planning", "/db/migration/V012__production_planning.sql"));
+                load(12, "production_planning", "/db/migration/V012__production_planning.sql"),
+                load(13, "quality_defects", "/db/migration/V013__quality_defects.sql"));
     }
 
     /** Read-only compatibility check for backup/restore; never creates history or migrates a source. */

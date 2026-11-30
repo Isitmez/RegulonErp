@@ -103,7 +103,7 @@ public final class QualityRepository {
                         r.getLong("approved_qty"), r.getLong("shipped_qty")), production);
     }
 
-    private static QualityInspection map(ResultSet r) throws SQLException {
+    static QualityInspection map(ResultSet r) throws SQLException {
         return new QualityInspection(r.getLong("id"), r.getString("inspection_number"), r.getLong("sewing_record_id"),
                 r.getLong("production_order_id"), r.getLong("warehouse_id"), r.getLong("inspected_qty"),
                 r.getLong("accepted_qty"), r.getLong("rejected_qty"), InspectionStatus.valueOf(r.getString("status")),

@@ -131,7 +131,7 @@ public final class Backend {
         cutting = new CuttingService(transactions, authorization, new CuttingRepository(),
                 productionRepository, stockPosting, stockRepository);
         sewing = new SewingService(transactions, authorization, new SewingRepository(), productionRepository);
-        quality = new QualityService(transactions, authorization, new QualityRepository());
+        quality = new QualityService(transactions, authorization, new QualityRepository(), new com.regulon.quality.persistence.DefectRepository());
         shipments = new ShipmentService(transactions, authorization, new ShipmentRepository(), orderRepository);
         costing = new CostingService(transactions, authorization, new CostRepository());
         reports = new ReportingService(transactions,authorization,new ReportingRepository());
