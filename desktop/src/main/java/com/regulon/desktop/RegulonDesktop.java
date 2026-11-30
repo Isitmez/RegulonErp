@@ -346,7 +346,7 @@ public final class RegulonDesktop extends Application {
         markActive(name);
         switch (name) {
             case "Activity History" -> new ActivityScreens(this).show();
-            case "Reports" -> new ReportCenter(this).show();
+            case "Reports" -> new ReportsScreens(this).show();
             case "Home" -> dashboard();
             case "Orders" -> orders();
             case "Production Planning" -> new ProductionBoard(this).show();

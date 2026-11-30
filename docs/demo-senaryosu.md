@@ -32,7 +32,8 @@ yapılan işi vurgulayın.
 | 10 | **Inventory & Warehouses** | "Needs attention" görünümü, bir malzemenin rulo ve hareketleri, **Start count** → **Counted = expected** → bir satırı değiştir → **Save & post** | Stok sayımı farkları tek tıkla düzeltmeye dönüşür; her hareketin kaynağı izlenir. |
 | 11 | **Costing** | Plan–gerçekleşen tablosu, sapma renkleri, iş emri kırılımı → **Post actual costs** | Her iş emrinin maliyeti planla karşılaştırılır; marj öngörülür. |
 | 12 | **Shipments** | **Prepare shipment** → koli sayısı → çeki listesi PDF'i | Sevkiyat, paketleme ve belge tek diyalogda. |
-| 13 | **Activity History / Reports** | Yapılan işlemlerin kullanıcıyla kaydı, PDF/Excel dışa aktarım | Her işlem izlenebilir ve raporlanabilir. |
+| 13 | **Reports** | Dönem seçici; Sales (ciro grafiği, en iyi müşteriler), Production & delivery (ilk geçiş verimi, fire), Inventory (kategori halka grafiği), **Traceability** sekmesinde `NW-JERSEY` araması; bir tabloyu Excel'e aktar | Yönetim raporları tek ekranda; bir kumaş topunun hangi siparişe gittiği saniyeler içinde bulunur. |
+| 14 | **Activity History** | Yapılan işlemlerin kullanıcıyla kaydı | Her işlem kim tarafından ne zaman yapıldığıyla izlenir. |
 
 ## Demo verisinde neler hazır
 
