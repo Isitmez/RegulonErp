@@ -190,36 +190,69 @@ final class ModuleScreens {
         });
     }
 
-    private record PurchaseRow(PurchaseOrder order, String supplier) { }
+    private record PurchaseRow(PurchaseOrder order, String supplier, com.regulon.pricing.domain.PurchaseValuation value) { }
     private void purchasing() {
         var content = app.page("Purchasing", "Purchase orders, material lines and warehouse receipts.");
         app.run(() -> {
-            var rows = new ArrayList<PurchaseRow>(); for (var order : all((limit, offset) -> b.purchasing().list(s, limit, offset))) rows.add(new PurchaseRow(order, b.suppliers().get(s, order.supplierId()).name())); return rows;
+            var rows = new ArrayList<PurchaseRow>(); for (var order : all((limit, offset) -> b.purchasing().list(s, limit, offset)))
+                rows.add(new PurchaseRow(order, b.suppliers().get(s, order.supplierId()).name(), b.purchasing().valuation(s, order.id()))); return rows;
         }, rows -> {
-            var list = table(rows, col("Purchase order no.", r -> r.order().orderNumber()), col("Supplier", PurchaseRow::supplier), col("Status", r -> Display.status(r.order().status())), col("Line", r -> "" + r.order().lines().size()));
+            var list = table(rows, col("Purchase order no.", r -> r.order().orderNumber()), col("Supplier", PurchaseRow::supplier), col("Status", r -> Display.status(r.order().status())), col("Line", r -> "" + r.order().lines().size()),
+                    col("Currency", r -> r.value().currency()), col("Total", r -> r.value().unitPrices().isEmpty() ? "Not priced" : Display.money(r.value().totalMinor(), r.value().currency())),
+                    col("Total (TRY)", r -> r.value().unitPrices().isEmpty() ? "—" : Display.lira(r.value().totalBaseMinor())),
+                    col("Rate", r -> r.value().currency().equals("TRY") ? "—" : Display.rate(r.value().rateMicros()) + (r.value().rateLocked() ? " (locked)" : " (today)")));
             var detail = new VBox(12);
             list.getSelectionModel().selectedItemProperty().addListener((obs, old, row) -> {
                 detail.getChildren().clear(); if (row == null) return;
                 app.run(() -> {
                     var names = new HashMap<Long, String>(); for (var line : row.order().lines()) names.put(line.materialId(), b.materials().get(s, line.materialId()).name()); return names;
-                }, names -> detail.getChildren().setAll(panel("Material lines", table(row.order().lines(), col("Material", l -> names.get(l.materialId())), col("Order", l -> Display.quantity(l.quantity())), col("Received", l -> Display.quantity(l.receivedQuantity()))))));
+                }, names -> detail.getChildren().setAll(panel("Material lines", table(row.order().lines(), col("Material", l -> names.get(l.materialId())), col("Order", l -> Display.quantity(l.quantity())), col("Received", l -> Display.quantity(l.receivedQuantity())),
+                        col("Unit price", l -> row.value().unitPrices().containsKey(l.id()) ? Display.money(row.value().unitPrices().get(l.id()), row.value().currency()) : "—"),
+                        col("Line total", l -> row.value().unitPrices().containsKey(l.id()) ? Display.money(com.regulon.pricing.domain.Money.lineTotal(l.quantity(), row.value().unitPrices().get(l.id())), row.value().currency()) : "—")),
+                        note("Unit prices are per metre, kilogram or piece in the order currency. The rate is locked when the order is placed; receipts update the material cost in TRY."))));
             });
             content.getChildren().addAll(tools(action("+ Create purchase order", Permission.MANAGE_PURCHASING, this::createPurchase),
-                    selected("Add line", Permission.MANAGE_PURCHASING, list, r -> addPurchaseLine(r.order())),
+                    selected("Add line", Permission.MANAGE_PURCHASING, list, r -> r.order().status() == PurchaseStatus.DRAFT, r -> addPurchaseLine(r.order())),
+                    selected("Prices & currency", Permission.MANAGE_PURCHASING, list, r -> r.order().status() == PurchaseStatus.DRAFT, this::purchasePrices),
                     selected("Place order", Permission.MANAGE_PURCHASING, list, r -> load(() -> b.purchasing().placeOrder(s, r.order().id()), () -> app.navigate("Purchasing"))),
                     selected("Receive goods", Permission.MANAGE_PURCHASING, list, r -> receivePurchase(r.order())),
                     selected("Cancel", Permission.MANAGE_PURCHASING, list, r -> load(() -> b.purchasing().cancel(s, r.order().id()), () -> app.navigate("Purchasing")))), panel("Purchase orders", list), detail);
         });
     }
     private void createPurchase() {
-        app.run(() -> all((limit, offset) -> b.suppliers().list(s, limit, offset)), suppliers -> edit(form("Create purchase order").text("number", "Purchase order number", "").pick("supplier", "Supplier", suppliers, Supplier::name), data -> {
-            String number = data.text("number"); long supplier = data.choice("supplier", Supplier.class).id(); load(() -> b.purchasing().create(s, number, supplier), () -> app.navigate("Purchasing"));
+        app.run(() -> new PurchaseOptions(all((limit, offset) -> b.suppliers().list(s, limit, offset)), b.currencies().currencies(s)), options -> edit(form("Create purchase order").text("number", "Purchase order number", "")
+                .pick("supplier", "Supplier", options.suppliers(), Supplier::name).pick("currency", "Currency", options.currencies(), c -> c.code() + " · " + c.name()), data -> {
+            String number = data.text("number"); long supplier = data.choice("supplier", Supplier.class).id(); String currency = data.choice("currency", com.regulon.pricing.domain.Currency.class).code();
+            load(() -> b.purchasing().create(s, number, supplier, currency), () -> app.navigate("Purchasing"));
         }));
     }
     private void addPurchaseLine(PurchaseOrder order) {
-        app.run(this::materials, materials -> edit(form("Add material to purchase order").pick("material", "Material", materials, m -> m.name() + " · " + Display.unit(m.unit())).text("quantity", "Quantity (material unit)", "1"), data -> {
-            long material = data.choice("material", Material.class).id(), quantity = data.fixed("quantity"); load(() -> b.purchasing().addLine(s, order.id(), material, quantity), () -> app.navigate("Purchasing"));
+        app.run(this::materials, materials -> edit(form("Add material to purchase order").pick("material", "Material", materials, m -> m.name() + " · " + Display.unit(m.unit())).text("quantity", "Quantity (material unit)", "1")
+                .text("price", "Unit price in order currency (optional)", ""), data -> {
+            long material = data.choice("material", Material.class).id(), quantity = data.fixed("quantity"); Long price = Display.minor(data.text("price"));
+            load(() -> price == null ? b.purchasing().addLine(s, order.id(), material, quantity) : b.purchasing().addLine(s, order.id(), material, quantity, price), () -> app.navigate("Purchasing"));
         }));
+    }
+    private record PurchaseOptions(List<Supplier> suppliers, List<com.regulon.pricing.domain.Currency> currencies) { }
+    private record PriceOptions(List<com.regulon.pricing.domain.Currency> currencies, Map<Long, Material> materials) { }
+    private static String perUnit(Material material) { return Display.unit(material.unit()).toLowerCase(Locale.ROOT).replaceAll("s$", ""); }
+    private void purchasePrices(PurchaseRow row) {
+        app.run(() -> {
+            var names = new HashMap<Long, Material>(); for (var line : row.order().lines()) names.put(line.id(), b.materials().get(s, line.materialId()));
+            return new PriceOptions(b.currencies().currencies(s), names);
+        }, options -> {
+            var currencies = new ArrayList<>(options.currencies()); currencies.sort(Comparator.comparing(c -> !c.code().equals(row.value().currency())));
+            var f = form("Prices - " + row.order().orderNumber()).pick("currency", "Order currency", currencies, c -> c.code() + " · " + c.name())
+                    .note("Unit price per metre, kilogram or piece. Leave blank to keep a line unpriced.");
+            for (var line : row.order().lines()) { var material = options.materials().get(line.id());
+                f.text("p-" + line.id(), material.name() + " · per " + perUnit(material), Display.amountText(row.value().unitPrices().get(line.id()))); }
+            edit(f, data -> {
+                String currency = data.choice("currency", com.regulon.pricing.domain.Currency.class).code(); var prices = new LinkedHashMap<Long, Long>();
+                for (var line : row.order().lines()) { Long price = Display.minor(data.text("p-" + line.id())); if (price != null) prices.put(line.id(), price); }
+                load(() -> { b.purchasing().setCurrency(s, row.order().id(), currency); prices.forEach((line, price) -> b.purchasing().setLinePrice(s, row.order().id(), line, price)); return true; },
+                        () -> app.navigate("Purchasing"));
+            });
+        });
     }
     private void receivePurchase(PurchaseOrder order) {
         app.run(() -> {
@@ -354,10 +387,12 @@ final class ModuleScreens {
     }
     private void costRates(ProductionOrder production, boolean actual) {
         app.run(() -> {
-            var names = new LinkedHashMap<Long, Material>(); for (var line : b.production().materials(s, production.id())) names.put(line.materialId(), b.materials().get(s, line.materialId())); return names;
-        }, materials -> {
-            var f = form(actual ? "Actual material cost" : "Cost estimate").note("Prices are per whole material unit (TRY). Estimates and actual cost records cannot be changed later.");
-            materials.forEach((id, material) -> f.text("m-" + id, material.name() + " · ₺ / " + Display.unit(material.unit()), "0")); if (!actual) f.text("operation", "Estimated operation total (TRY)", "0");
+            var names = new LinkedHashMap<Long, Material>(); for (var line : b.production().materials(s, production.id())) names.put(line.materialId(), b.materials().get(s, line.materialId()));
+            return new CostOptions(names, b.pricing().suggestedUnitCosts(s, production.id()));
+        }, options -> {
+            var materials = options.materials();
+            var f = form(actual ? "Actual material cost" : "Cost estimate").note("Prices are per whole material unit (TRY), pre-filled from the material cost cards; customer-supplied fabric is 0. Estimates and actual cost records cannot be changed later.");
+            materials.forEach((id, material) -> f.text("m-" + id, material.name() + " · ₺ / " + Display.unit(material.unit()), options.suggested().containsKey(id) ? Display.amountText(options.suggested().get(id)) : "0")); if (!actual) f.text("operation", "Estimated operation total (TRY)", "0");
             edit(f, data -> {
                 var rates = new HashMap<Long, Long>(); materials.forEach((id, material) -> rates.put(id, data.money("m-" + id))); String key = operation();
                 if (actual) load(() -> b.costing().recordMaterialCosts(s, key, production.id(), rates), () -> app.navigate("Costing"));
@@ -365,6 +400,8 @@ final class ModuleScreens {
             });
         });
     }
+
+    private record CostOptions(Map<Long, Material> materials, Map<Long, Long> suggested) { }
 
     private void shipments() {
         var content = app.page("Shipments", "Draft shipments and posted dispatch records. Only quality-approved stock is used.");
@@ -400,12 +437,16 @@ final class ModuleScreens {
 
     private record Definitions(List<Customer> customers, List<Material> materials, List<Warehouse> warehouses, List<Supplier> suppliers,
                                Map<Long, MaterialSpec> specs, List<com.regulon.masterdata.domain.Color> colours,
-                               List<com.regulon.masterdata.domain.SizeSet> sizeSets) { }
+                               List<com.regulon.masterdata.domain.SizeSet> sizeSets, Map<Long, Long> materialColours,
+                               Map<Long, com.regulon.pricing.domain.MaterialCost> costs, Map<Long, Long> owners) { }
     private void definitions() {
         var content = app.page("Master Data", "Customers, material cards, colours, size sets, warehouses and suppliers. Manage product cards in Products.");
         app.run(() -> new Definitions(all((l, o) -> b.customers().list(s, l, o)), materials(), warehouses(), all((l, o) -> b.suppliers().list(s, l, o)),
-                b.materials().specs(s), b.referenceData().colors(s), b.referenceData().sizeSets(s)), data -> {
-            var forms = new TextileForms(app);
+                b.materials().specs(s), b.referenceData().colors(s), b.referenceData().sizeSets(s), b.materials().colors(s),
+                b.pricing().materialCosts(s), b.warehouses().owners(s)), data -> {
+            var forms = new TextileForms(app); var commercial = new CommercialScreens(app);
+            var palette = new HashMap<Long, com.regulon.masterdata.domain.Color>(); data.colours().forEach(c -> palette.put(c.id(), c));
+            Function<Material, com.regulon.masterdata.domain.Color> colourOf = m -> data.materialColours().containsKey(m.id()) ? palette.get(data.materialColours().get(m.id())) : null;
             Runnable refresh = () -> app.navigate("Master Data");
             var customers = table(data.customers(), col("Code", Customer::code), col("Customer", Customer::name), col("Email", c -> Objects.toString(c.email(), "—")), col("Phone", c -> Objects.toString(c.phone(), "—")));
             Function<Material, MaterialSpec> spec = m -> data.specs().get(m.id());
@@ -416,7 +457,12 @@ final class ModuleScreens {
                     col("Width", m -> spec.apply(m) == null ? "—" : Display.cm(spec.apply(m).widthMm())),
                     col("Composition", m -> spec.apply(m) == null ? "—" : Display.composition(spec.apply(m).composition())),
                     col("Unit", m -> Display.unit(m.unit())));
+            materialList.getColumns().add(TextileForms.swatch("Colour", m -> colourOf.apply(m) == null ? null : colourOf.apply(m).hex()));
+            materialList.getColumns().add(col("Cost / unit", m -> CommercialScreens.costText(data.costs().get(m.id()))));
             var editMaterial = selected("Edit material card", Permission.MANAGE_MATERIALS, materialList, m -> forms.materialCard(m, spec.apply(m), refresh));
+            var materialColour = selected("Colour", Permission.MANAGE_MATERIALS, materialList, m -> commercial.materialColour(m, data.colours(), data.materialColours().get(m.id()), refresh));
+            var colourways = selected("Colourways", Permission.MANAGE_MATERIALS, materialList, m -> commercial.colourways(m, data.colours(), refresh));
+            var materialCost = selected("Set cost", Permission.MANAGE_COSTING, materialList, m -> commercial.materialCost(m, data.costs().get(m.id()), refresh));
             var colourList = table(data.colours(), col("Code", com.regulon.masterdata.domain.Color::code));
             colourList.getColumns().add(TextileForms.swatch("Swatch", com.regulon.masterdata.domain.Color::hex));
             colourList.getColumns().addAll(List.of(col("Colour", com.regulon.masterdata.domain.Color::name),
@@ -426,15 +472,24 @@ final class ModuleScreens {
                     col("Sizes", z -> String.join("  ·  ", z.sizes())));
             var editSizes = selected("Edit size set", Permission.MANAGE_PRODUCTS, sizeList, z -> forms.sizeSet(z, refresh));
             content.getChildren().add(new TabPane(
-                    tab("Materials", new VBox(14, new HBox(10, action("+ Material card", Permission.MANAGE_MATERIALS, () -> forms.materialCard(null, null, refresh)), editMaterial), materialList)),
+                    tab("Materials", new VBox(14, tools(action("+ Material card", Permission.MANAGE_MATERIALS, () -> forms.materialCard(null, null, refresh)), editMaterial,
+                            materialColour, colourways, materialCost), materialList)),
+                    tab("Currencies", commercial.currenciesTab(refresh)),
                     tab("Colours", new VBox(14, new HBox(10, action("+ Colour", Permission.MANAGE_PRODUCTS, () -> forms.colour(null, refresh)), editColour), colourList)),
                     tab("Size sets", new VBox(14, new HBox(10, action("+ Size set", Permission.MANAGE_PRODUCTS, () -> forms.sizeSet(null, refresh)), editSizes), sizeList)),
                     tab("Customers", new VBox(14, action("+ Customer", Permission.MANAGE_CUSTOMERS, this::createCustomer), customers)),
-                    tab("Warehouses", new VBox(14, action("+ Warehouse", Permission.MANAGE_WAREHOUSES, this::createWarehouse), warehouseTable(data))),
+                    tab("Warehouses", warehousesTab(data, commercial, refresh)),
                     tab("Suppliers", new VBox(14, action("+ Supplier", Permission.MANAGE_SUPPLIERS, this::createSupplier), table(data.suppliers(), col("Code", Supplier::code), col("Supplier", Supplier::name))))));
         });
     }
-    private static TableView<Warehouse> warehouseTable(Definitions data) { return table(data.warehouses(), col("Code", Warehouse::code), col("Warehouse", Warehouse::name)); }
+    private Node warehousesTab(Definitions data, CommercialScreens commercial, Runnable refresh) {
+        var names = new HashMap<Long, String>(); data.customers().forEach(c -> names.put(c.id(), c.name()));
+        var list = table(data.warehouses(), col("Code", Warehouse::code), col("Warehouse", Warehouse::name),
+                col("Owner", w -> data.owners().containsKey(w.id()) ? "Customer · " + names.getOrDefault(data.owners().get(w.id()), "#" + data.owners().get(w.id())) : "Company stock"));
+        var owner = selected("Set owner", Permission.MANAGE_WAREHOUSES, list, w -> commercial.warehouseOwner(w, data.customers(), refresh));
+        return new VBox(14, new HBox(10, action("+ Warehouse", Permission.MANAGE_WAREHOUSES, this::createWarehouse), owner), list,
+                note("Customer-owned warehouses hold fabric supplied by that customer (fason). Record their deliveries under Inventory & Warehouses → Receive material."));
+    }
     private static String construction(MaterialSpec spec) {
         String structure = Objects.toString(spec.structure(), "");
         if (spec.construction() == null) return structure.isEmpty() ? "—" : structure;
