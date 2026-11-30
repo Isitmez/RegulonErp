@@ -6,11 +6,11 @@ REGULON uses Java 21, JDBC and local SQLite with a separate JavaFX desktop Maven
 
 Application services own transactions and pass one connection to participating repositories. Repositories close only statements and result sets, never the caller's connection. Nested transactions, external effects inside callbacks and automatic retries are prohibited. SQL values use prepared statements. Each connection enables foreign keys and a bounded busy timeout; write transactions use IMMEDIATE mode.
 
-Material quantities use integer thousandths of their base unit; garment quantities use whole pieces. TRY amounts use integer minor units or controlled BigDecimal conversion. Financial calculations do not use floating point.
+Material quantities use integer thousandths of their base unit; garment quantities use whole pieces. Money uses integer minor units (two decimals) in its own currency, exchange rates are integer micros (TRY per unit × 1 000 000) and margins are basis points; conversions use controlled BigDecimal rounding (HALF_UP per line). Financial calculations do not use floating point.
 
 ## Schema
 
-Current schema version: **9**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
+Current schema version: **10**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
 
 | Versions | Records |
 | --- | --- |
@@ -20,8 +20,11 @@ Current schema version: **9**. MigrationRunner validates contiguous versions, ap
 | V006–V007 | Collections/models, transfers, due dates, deliveries, returns, subcontracting |
 | V008 | Activity history, return quality/replacements, subcontract sewing/cost integration |
 | V009 | Textile master data: colours, size sets, material and product technical cards, fibre composition, measurement charts |
+| V010 | Commercial data: currencies and exchange rates, material costs, purchase currency and prices, product price lists with quantity tiers, order line price snapshots, customer-owned warehouses, material colours |
 
 Textile master data sits beside the base records in 1:1 detail tables, so records without detail keep working. A material card (`material_specs`, `material_compositions`) holds category, knit/woven construction, structure, g/m², width (mm), shrinkage (per-mille) and a fibre composition that totals 100 %. A product technical card (`product_specs`) holds garment type, target group, fit, neckline, sleeve, main fabric (must be a FABRIC card) and size set. Measurement charts (`product_measurements`) store millimetres per point and size. Variants can be generated as size × colour from the palette (SKU `PRODUCT-SIZE-COLOURCODE`), and per-size recipes create one BOM version per variant from the main fabric plus shared trims.
+
+Commercial data follows the same side-table pattern (`com.regulon.pricing`). TRY is the base currency; other currencies need a daily rate, and conversions use the latest rate on or before the date. Purchase orders carry a currency and unit prices; placing locks the rate and goods receipt sets the material's TRY cost (`material_costs`). A product price list has quantity tiers in one currency plus labour per piece and an overhead share; variant cost is the latest BOM × material costs + labour + overhead, from which tier margins, a target-margin price and bulk repricing are derived. Draft order lines are priced from the tier matching the product's total quantity in the order, and confirmation freezes the rate and unit cost per line. A warehouse can belong to a customer: its stock cannot be bought into or leave that customer's warehouses, is cut only for that customer's orders, and is not costed in that customer's orders. Design: [commercial data](superpowers/specs/2026-11-30-commercial-data-design.md).
 
 Order lines reference product variants. Production uses an order line and immutable BOM snapshot. Cutting consumes allocated material lots; sewing feeds quality inspection; approved stock can be shipped. Shipment posting changes stock and order fulfillment atomically.
 
