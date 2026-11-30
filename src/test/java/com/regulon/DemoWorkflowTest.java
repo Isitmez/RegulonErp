@@ -116,6 +116,12 @@ class DemoWorkflowTest {
             assertTrue(board.size() >= 12, "two demo productions plus the planned Nordwear and sweatshirt orders");
             assertTrue(board.stream().anyMatch(b -> b.production().status() == com.regulon.production.domain.ProductionStatus.PLANNED));
             assertTrue(board.stream().anyMatch(b -> b.dueDate() != null));
+            var quality = backend.quality().stats(admin, today.minusDays(1), today);
+            assertTrue(quality.pareto().size() >= 8, "demo inspections log defects of several types");
+            assertEquals(1, quality.auditsFailed()); assertEquals(2, quality.auditsPassed());
+            var work = backend.quality().work(admin);
+            assertEquals(1, work.open().size(), "the Nordwear inspection waits for its decision");
+            assertEquals(48, work.toInspect().getFirst().pieces());
         } finally { backend.auth().logout(admin); }
     }
 }
