@@ -524,3 +524,17 @@
 .step-line-done { -fx-background-color: #12C48B; }
 .plan-late { -fx-text-fill: #B91C1C; }
 .plan-ok { -fx-text-fill: #0E9F72; }
+
+/* quality: defect tally, severity chips and verdict */
+.sev-critical, .sev-major, .sev-minor { -fx-background-radius: 999; -fx-padding: 2 8; -fx-font-size: 10px; -fx-font-weight: bold; }
+.sev-critical { -fx-background-color: #FEE2E2; -fx-text-fill: #B91C1C; }
+.sev-major { -fx-background-color: #FFEDD5; -fx-text-fill: #C2410C; }
+.sev-minor { -fx-background-color: #E0F2FE; -fx-text-fill: #0369A1; }
+.defect-row { -fx-padding: 4 8; -fx-background-radius: 10; }
+.defect-row:hover { -fx-background-color: #F3F6FB; }
+.defect-name { -fx-text-fill: #0F172A; -fx-font-size: 12px; }
+.verdict-panel { -fx-background-color: #F8FAFD; -fx-background-radius: 16; -fx-border-color: #E6EAF2; -fx-border-radius: 16; -fx-padding: 16; }
+.verdict-pass, .verdict-fail, .verdict-none { -fx-font-family: "Plus Jakarta Sans ExtraBold", "Segoe UI"; -fx-font-size: 26px; -fx-padding: 14 10; -fx-background-radius: 14; }
+.verdict-pass { -fx-background-color: linear-gradient(to right, #D1FAE5, #ECFDF5); -fx-text-fill: #047857; }
+.verdict-fail { -fx-background-color: linear-gradient(to right, #FEE2E2, #FFF1F2); -fx-text-fill: #B91C1C; }
+.verdict-none { -fx-background-color: #EEF2F8; -fx-text-fill: #64748B; }

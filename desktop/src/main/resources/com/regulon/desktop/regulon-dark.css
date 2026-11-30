@@ -245,3 +245,14 @@
 .step-line { -fx-background-color: #233047; }
 .plan-late { -fx-text-fill: #FCA5A5; }
 .plan-ok { -fx-text-fill: #6EE7B7; }
+
+/* quality: defect tally, severity chips and verdict */
+.sev-critical { -fx-background-color: #3B1518; -fx-text-fill: #FCA5A5; }
+.sev-major { -fx-background-color: #3A2410; -fx-text-fill: #FDBA74; }
+.sev-minor { -fx-background-color: #0F2A3A; -fx-text-fill: #7DD3FC; }
+.defect-row:hover { -fx-background-color: #162036; }
+.defect-name { -fx-text-fill: #E6EBF5; }
+.verdict-panel { -fx-background-color: #0D1424; -fx-border-color: #233047; }
+.verdict-pass { -fx-background-color: #0F2A24; -fx-text-fill: #6EE7B7; }
+.verdict-fail { -fx-background-color: #3B1518; -fx-text-fill: #FCA5A5; }
+.verdict-none { -fx-background-color: #1C2740; -fx-text-fill: #8C9AB3; }

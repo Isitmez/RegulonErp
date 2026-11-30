@@ -46,7 +46,7 @@ final class ModuleScreens {
     void show(String name) {
         switch (name) {
             case "Material Requirements" -> requirements(); case "Purchasing" -> purchasing(); case "Cutting" -> cutting();
-            case "Sewing" -> sewing(); case "Quality Control" -> quality(); case "Costing" -> costing();
+            case "Sewing" -> sewing(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> costing();
             case "Shipments" -> shipments(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
             default -> throw new IllegalArgumentException("Unknown module");
         }
@@ -490,6 +490,7 @@ final class ModuleScreens {
                             materialColour, colourways, materialCost), materialList)),
                     tab("Currencies", commercial.currenciesTab(refresh)),
                     tab("Operations", new RoutingScreens(app).libraryTab(refresh)),
+                    tab("Defects", new QualityScreens(app).catalogueTab(refresh)),
                     tab("Colours", new VBox(14, new HBox(10, action("+ Colour", Permission.MANAGE_PRODUCTS, () -> forms.colour(null, refresh)), editColour), colourList)),
                     tab("Size sets", new VBox(14, new HBox(10, action("+ Size set", Permission.MANAGE_PRODUCTS, () -> forms.sizeSet(null, refresh)), editSizes), sizeList)),
                     tab("Customers", new VBox(14, action("+ Customer", Permission.MANAGE_CUSTOMERS, this::createCustomer), customers)),
