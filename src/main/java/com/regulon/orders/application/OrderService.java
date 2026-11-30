@@ -6,6 +6,7 @@ import com.regulon.common.infrastructure.database.TransactionManager;
 import com.regulon.customers.persistence.CustomerRepository;
 import com.regulon.orders.domain.*;
 import com.regulon.orders.persistence.OrderRepository;
+import com.regulon.pricing.application.PricingEngine;
 import com.regulon.products.persistence.ProductVariantRepository;
 import com.regulon.security.application.Authorization;
 import com.regulon.security.domain.Permission;
@@ -22,11 +23,13 @@ public final class OrderService {
     private final OrderRepository orders;
     private final CustomerRepository customers;
     private final ProductVariantRepository variants;
+    private final PricingEngine pricing;
 
     public OrderService(TransactionManager transactions, Authorization authorization, OrderRepository orders,
-                        CustomerRepository customers, ProductVariantRepository variants) {
+                        CustomerRepository customers, ProductVariantRepository variants, PricingEngine pricing) {
         this.transactions=Objects.requireNonNull(transactions); this.authorization=Objects.requireNonNull(authorization);
         this.orders=Objects.requireNonNull(orders); this.customers=Objects.requireNonNull(customers); this.variants=Objects.requireNonNull(variants);
+        this.pricing=Objects.requireNonNull(pricing);
     }
 
     public CustomerOrder create(Session session, String orderNumber, long customerId) {
@@ -45,7 +48,7 @@ public final class OrderService {
             long actor=authorization.require(c,session,Permission.MANAGE_ORDERS);
             CustomerOrder order=orders.find(c,orderId).orElseThrow(() -> missing("Order")); draft(order);
             variants.find(c,variantId).orElseThrow(() -> missing("Product variant"));
-            OrderLine line=orders.insertLine(c,orderId,variantId,quantity);
+            OrderLine line=orders.insertLine(c,orderId,variantId,quantity); pricing.repriceOrder(c,orderId);
             orders.history(c,orderId,OrderStatus.DRAFT,OrderStatus.DRAFT,actor);record(c,actor,"Orders","LINE_ADDED",order.orderNumber(),"Line #"+line.id()+"; variant #"+variantId+"; quantity "+quantity); return line;
         });
     }
@@ -56,7 +59,7 @@ public final class OrderService {
             long actor=authorization.require(c,session,Permission.MANAGE_ORDERS);
             OrderLine old=orders.line(c,lineId).orElseThrow(() -> missing("Order line"));
             draft(orders.find(c,old.orderId()).orElseThrow(() -> missing("Order")));
-            OrderLine result=orders.updateLine(c,new OrderLine(old.id(),old.orderId(),old.variantId(),quantity));
+            OrderLine result=orders.updateLine(c,new OrderLine(old.id(),old.orderId(),old.variantId(),quantity)); pricing.repriceOrder(c,old.orderId());
             orders.history(c,old.orderId(),OrderStatus.DRAFT,OrderStatus.DRAFT,actor);record(c,actor,"Orders","LINE_UPDATED","Order #"+old.orderId(),"Line #"+lineId+"; quantity "+old.quantity()+" -> "+quantity); return result;
         });
     }
@@ -67,7 +70,7 @@ public final class OrderService {
             long actor=authorization.require(c,session,Permission.MANAGE_ORDERS);
             OrderLine line=orders.line(c,lineId).orElseThrow(() -> missing("Order line"));
             draft(orders.find(c,line.orderId()).orElseThrow(() -> missing("Order")));
-            orders.removeLine(c,lineId); orders.history(c,line.orderId(),OrderStatus.DRAFT,OrderStatus.DRAFT,actor);record(c,actor,"Orders","LINE_REMOVED","Order #"+line.orderId(),"Line #"+lineId+"; quantity "+line.quantity()); return null;
+            pricing.forgetLine(c,lineId); orders.removeLine(c,lineId); pricing.repriceOrder(c,line.orderId()); orders.history(c,line.orderId(),OrderStatus.DRAFT,OrderStatus.DRAFT,actor);record(c,actor,"Orders","LINE_REMOVED","Order #"+line.orderId(),"Line #"+lineId+"; quantity "+line.quantity()); return null;
         });
     }
 
@@ -81,6 +84,7 @@ public final class OrderService {
             CustomerOrder order=orders.find(c,orderId).orElseThrow(() -> missing("Order"));
             if (!order.status().canManuallyTransitionTo(next)) rule("Invalid order status transition");
             if (next==OrderStatus.CONFIRMED && orders.lines(c,orderId).isEmpty()) rule("An empty order cannot be confirmed");
+            if (next==OrderStatus.CONFIRMED) pricing.lockOrder(c,orderId);
             orders.status(c,orderId,next); orders.history(c,orderId,order.status(),next,actor);
             return orders.find(c,orderId).orElseThrow(() -> missing("Order"));
         });

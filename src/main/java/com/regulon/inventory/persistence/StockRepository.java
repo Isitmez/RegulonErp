@@ -24,6 +24,16 @@ public final class StockRepository {
         return Sql.one(c, "SELECT unit FROM materials WHERE id=?", r -> MaterialUnit.valueOf(r.getString(1)), materialId);
     }
 
+    public Optional<Long> warehouseOwner(Connection c, long warehouseId) throws SQLException {
+        return Sql.one(c, "SELECT customer_id FROM warehouse_owners WHERE warehouse_id=?", r -> r.getLong(1), warehouseId);
+    }
+
+    public Optional<Long> productionCustomer(Connection c, long productionId) throws SQLException {
+        return Sql.one(c, """
+                SELECT o.customer_id FROM production_orders p JOIN order_lines l ON l.id=p.order_line_id
+                JOIN customer_orders o ON o.id=l.order_id WHERE p.id=?""", r -> r.getLong(1), productionId);
+    }
+
     public boolean warehouseExists(Connection c, long warehouseId) throws SQLException {
         return Sql.exists(c, "SELECT 1 FROM warehouses WHERE id=?", warehouseId);
     }
