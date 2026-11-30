@@ -191,4 +191,58 @@ class TextileMasterDataTest extends BackendTest {
         fails(ErrorCode.AUTHORIZATION, () -> backend.products().saveSpec(viewer, tee(product, null, null)));
         assertTrue(backend.products().spec(viewer, product).isEmpty());
     }
+
+    // ------------------------------------------------------------------ variant matrix generator
+
+    protected record Tee(long product, long navy, long white) { }
+
+    protected Tee teeWithColours() {
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        backend.products().saveSpec(admin, tee(product, null, sizeSet()));
+        long navy = backend.referenceData().createColor(admin, "NAVY", "Navy", null, "#1F2A44").id();
+        long white = backend.referenceData().createColor(admin, "WHT", "White", null, "#FFFFFF").id();
+        return new Tee(product, navy, white);
+    }
+
+    @Test
+    void generatesEveryMissingCombination() {
+        var t = teeWithColours();
+        var created = backend.products().generateVariants(admin, t.product(), List.of("S", "M", "L"), List.of(t.navy(), t.white()));
+        assertEquals(6, created.size());
+        var medium = created.stream().filter(v -> v.sku().equals("TSH-001-M-NAVY")).findFirst().orElseThrow();
+        assertEquals("M", medium.size());
+        assertEquals("NAVY", medium.color());
+        assertEquals(6, backend.products().listVariants(admin, t.product()).size());
+    }
+
+    @Test
+    void secondRunCreatesNothing() {
+        var t = teeWithColours();
+        backend.products().generateVariants(admin, t.product(), List.of("S", "M"), List.of(t.navy()));
+        assertEquals(List.of(), backend.products().generateVariants(admin, t.product(), List.of("S", "M"), List.of(t.navy())));
+        assertEquals(1, backend.products().generateVariants(admin, t.product(), List.of("S", "M", "L"), List.of(t.navy())).size());
+    }
+
+    @Test
+    void generatorMatchesExistingVariantsIgnoringCase() {
+        var t = teeWithColours();
+        backend.products().createVariant(admin, t.product(), "MANUAL-1", "m", "navy");
+        assertEquals(List.of(), backend.products().generateVariants(admin, t.product(), List.of("m"), List.of(t.navy())));
+    }
+
+    @Test
+    void generatorRejectsSizesOutsideSizeSet() {
+        var t = teeWithColours();
+        fails(ErrorCode.INVALID_INPUT, () -> backend.products().generateVariants(admin, t.product(), List.of("XXXL"), List.of(t.navy())));
+        assertEquals(0, backend.products().listVariants(admin, t.product()).size());
+    }
+
+    @Test
+    void skuClashWithOtherProductIsConflict() {
+        var t = teeWithColours();
+        long other = backend.products().create(admin, "OTHER", "Other").id();
+        backend.products().createVariant(admin, other, "TSH-001-M-NAVY", "XL", "RED");
+        fails(ErrorCode.DUPLICATE_OPERATION, () -> backend.products().generateVariants(admin, t.product(), List.of("S", "M"), List.of(t.navy())));
+        assertEquals(0, backend.products().listVariants(admin, t.product()).size());
+    }
 }

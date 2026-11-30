@@ -207,4 +207,43 @@ public final class ProductService {
     private static RegulonException rule(String message) {
         return new RegulonException(ErrorCode.BUSINESS_RULE, message);
     }
+
+    // ------------------------------------------------------------------ variant matrix
+
+    /**
+     * Creates every missing size x colour variant. Colour is stored as the palette name in upper case and the SKU is
+     * PRODUCTCODE-SIZE-COLORCODE. Existing (size, colour) pairs are skipped; the whole run is atomic.
+     */
+    public List<ProductVariant> generateVariants(Session session, long productId, List<String> sizes, List<Long> colorIds) {
+        id(productId);
+        var sizeLabels = SizeSet.labels(sizes);
+        if (colorIds == null || colorIds.isEmpty() || colorIds.size() > 50 || colorIds.stream().anyMatch(Objects::isNull))
+            invalid("Choose 1 to 50 colours");
+        var colours = List.copyOf(new LinkedHashSet<>(colorIds));
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTS);
+            var product = products.find(c, productId).orElseThrow(() -> missing("Product"));
+            var set = sizeSetOf(c, productId);
+            if (set != null) for (String size : sizeLabels)
+                if (!set.sizes().contains(size)) invalid("Size " + size + " is not in size set " + set.code());
+            var existing = new HashSet<String>();
+            for (var variant : variants.list(c, productId, Integer.MAX_VALUE, 0)) existing.add(variant.size() + "\u0000" + variant.color());
+            var created = new ArrayList<ProductVariant>();
+            for (long colorId : colours) {
+                var colour = reference.color(c, colorId).orElseThrow(() -> missing("Colour"));
+                String colourName = colour.name().toUpperCase(Locale.ROOT);
+                for (String size : sizeLabels) {
+                    if (!existing.add(size + "\u0000" + colourName)) continue;
+                    created.add(variants.insert(c, new ProductVariant(0, productId, sku(product.code(), size, colour.code()), size, colourName)));
+                }
+            }
+            if (!created.isEmpty()) record(c, actor, "Products", "VARIANTS_GENERATED", product.code(), created.size() + " variants");
+            return List.copyOf(created);
+        });
+    }
+
+    private static String sku(String productCode, String size, String colourCode) {
+        String raw = (productCode + "-" + size + "-" + colourCode).toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9._-]", "-");
+        return raw.length() <= 64 ? raw : raw.substring(0, 64);
+    }
 }
