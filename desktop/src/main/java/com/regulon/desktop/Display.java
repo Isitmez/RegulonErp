@@ -120,4 +120,14 @@ final class Display {
         if (!value.matches("[0-9]{1,6}")) throw new IllegalArgumentException("Enter a whole number.");
         return Integer.parseInt(value);
     }
+
+    /** Parses a positive quantity with up to three decimals ("1,25" m) into thousandths; blank means not set. */
+    static Long thousandths(String text) {
+        String value = text == null ? "" : text.strip();
+        if (value.isEmpty()) return null;
+        if (!value.matches("[0-9]{1,9}([.,][0-9]{1,3})?")) throw new IllegalArgumentException("Enter a quantity with at most three decimals.");
+        long result = new BigDecimal(value.replace(',', '.')).movePointRight(3).longValueExact();
+        if (result <= 0) throw new IllegalArgumentException("Quantities must be greater than zero.");
+        return result;
+    }
 }

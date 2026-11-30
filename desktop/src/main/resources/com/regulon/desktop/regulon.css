@@ -458,3 +458,5 @@
 .chart-grid { -fx-background-color: #FFFFFF; -fx-background-radius: 10px; -fx-border-color: #E2E8F0; -fx-border-radius: 10px; -fx-padding: 10; -fx-hgap: 0; -fx-vgap: 0; }
 .chart-head { -fx-font-weight: bold; -fx-text-fill: #475569; -fx-font-size: 11px; -fx-padding: 6 10 6 10; }
 .chart-cell { -fx-text-fill: #0F172A; -fx-font-size: 12px; -fx-padding: 6 10 6 10; }
+.card-scroll, .card-scroll > .viewport, .chart-scroll, .chart-scroll > .viewport { -fx-background-color: transparent; -fx-background: transparent; -fx-border-color: transparent; }
+.product-card-tabs { -fx-min-height: 520px; }
