@@ -350,7 +350,7 @@ public final class RegulonDesktop extends Application {
             case "Home" -> dashboard();
             case "Orders" -> orders();
             case "Production Planning" -> new ProductionBoard(this).show();
-            case "Inventory & Warehouses" -> inventory();
+            case "Inventory & Warehouses" -> new InventoryScreens(this).show();
             case "Products" -> catalog.show();
             case "Model & Collections" -> new CollectionReturnScreens(this).collections();
             case "Warehouse Transfers" -> new TransferSubcontractScreens(this).transfers();
@@ -414,6 +414,7 @@ public final class RegulonDesktop extends Application {
 
     /** Adds buttons to the right side of the page header created by {@link #page}. */
     void headerActions(VBox content, Node... actions) {
+        for (var action : actions) if (action instanceof Region region) region.setMinWidth(Region.USE_PREF_SIZE); // labels never truncate
         if (content.getChildren().getFirst() instanceof HBox header) header.getChildren().addAll(actions);
     }
 
@@ -527,41 +528,6 @@ public final class RegulonDesktop extends Application {
             previous.setDisable(offset == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
             content.getChildren().addAll(modules.productionActions(table), panel("Production orders", table), new HBox(12, previous, next),
                     note("Check completed inspections alongside the quality stage; the stage label alone does not confirm completion."));
-        });
-    }
-
-    private void inventory() {
-        var content = page("Inventory & Warehouses", "Material balances for the selected warehouse.");
-        var warehouses = new ComboBox<Warehouse>(); warehouses.setPromptText("Select a warehouse");
-        warehouses.setConverter(converter(w -> w.code() + " · " + w.name()));
-        var balances = new VBox(16); int[] warehouseOffset = {0};
-        var previous = new Button("Previous warehouses"); var next = new Button("Next warehouses");
-        Runnable loadWarehouses = () -> run(() -> backend.warehouses().list(session, 50, warehouseOffset[0]), rows -> {
-            warehouses.setItems(FXCollections.observableArrayList(rows));
-            previous.setDisable(warehouseOffset[0] == 0); next.setDisable(rows.size() < 50);
-            if (!rows.isEmpty()) warehouses.getSelectionModel().selectFirst();
-            else balances.getChildren().setAll(note("No warehouses on this page."));
-        });
-        warehouses.valueProperty().addListener((obs, old, selected) -> {
-            balances.getChildren().clear(); if (selected != null) loadBalances(selected, 0, balances);
-        });
-        previous.setOnAction(e -> { warehouseOffset[0] -= 50; loadWarehouses.run(); });
-        next.setOnAction(e -> { warehouseOffset[0] += 50; loadWarehouses.run(); });
-        content.getChildren().addAll(new HBox(12, warehouses, previous, next), balances);
-        loadWarehouses.run();
-    }
-
-    private void loadBalances(Warehouse warehouse, int offset, VBox target) {
-        run(() -> backend.reports().inventoryBalances(session, warehouse.id(), 50, offset), rows -> {
-            var table = table(rows, col("Material code", InventoryBalance::materialCode), col("Material", InventoryBalance::materialName),
-                    col("Unit", r -> switch(r.unit()) { case METER -> "Meter"; case PIECE -> "Piece"; case KILOGRAM -> "Kilogram"; }),
-                    col("On hand", r -> Display.quantity(r.physicalQuantity())), col("Reserved", r -> Display.quantity(r.reservedQuantity())),
-                    col("Available", r -> Display.quantity(r.availableQuantity())));
-            var previous = button("Previous", "secondary", () -> loadBalances(warehouse, offset - 50, target));
-            var next = button("Next", "secondary", () -> loadBalances(warehouse, offset + 50, target));
-            previous.setDisable(offset == 0); next.setDisable(rows.size() < 50);
-            var receipt = button("+ Receive material", "primary", () -> modules.receiveStock(warehouse)); receipt.setVisible(can(Permission.MANAGE_INVENTORY)); receipt.setManaged(can(Permission.MANAGE_INVENTORY));
-            target.getChildren().setAll(new HBox(12, receipt, button("Lots and rolls", "secondary", () -> modules.showLots(warehouse))), panel(warehouse.name(), table), new HBox(12, previous, next));
         });
     }
 

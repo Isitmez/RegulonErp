@@ -1,0 +1,177 @@
+package com.regulon.desktop;
+
+import com.regulon.inventory.domain.MaterialUnit;
+import javafx.beans.binding.Bindings;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.geometry.Pos;
+import javafx.scene.control.*;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.prefs.Preferences;
+import static com.regulon.desktop.RegulonDesktop.*;
+
+/** Small building blocks shared by the shop-floor screens (cutting, sewing, inventory, costing). */
+final class FloorKit {
+    static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private FloorKit() { }
+
+    static VBox kpi(String title, String value, String caption) {
+        var box = new VBox(8, label(title, "muted"), label(value, "stat-value"), label(caption, "form-hint"));
+        box.getStyleClass().add("stat-tile"); box.setMaxWidth(Double.MAX_VALUE); return box;
+    }
+
+    static HBox kpis(VBox... tiles) {
+        var row = new HBox(14, tiles);
+        row.getChildren().forEach(n -> HBox.setHgrow(n, Priority.ALWAYS));
+        return row;
+    }
+
+    /** "m", "kg" or "pcs". */
+    static String unit(MaterialUnit unit) { return switch (unit) { case METER -> "m"; case KILOGRAM -> "kg"; case PIECE -> "pcs"; }; }
+
+    /** A quantity in thousandths with its short unit: "12.5 m". */
+    static String qty(long thousandths, MaterialUnit unit) { return Display.quantity(thousandths) + " " + unit(unit); }
+
+    /** Basis points with a sign and one decimal: "+3.4%", "-1.0%", "—" for null. */
+    static String signed(Integer bp) {
+        if (bp == null) return "—";
+        return (bp > 0 ? "+" : "") + BigDecimal.valueOf(bp, 2).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString() + "%";
+    }
+
+    static String date(LocalDate date) { return date == null ? "—" : DATE.format(date); }
+
+    /** Due date with a late marker. */
+    static String due(LocalDate date) { return date == null ? "—" : DATE.format(date) + (date.isBefore(LocalDate.now()) ? "  · late" : ""); }
+
+    /** A button acting on the selected row, enabled only when a row is selected and {@code allowed} accepts it. */
+    static <T> Button action(String title, Predicate<T> allowed, Consumer<T> work, TableView<T> table) {
+        var b = button(title, "secondary", () -> { var row = table.getSelectionModel().getSelectedItem(); if (row != null) work.accept(row); });
+        b.disableProperty().bind(Bindings.createBooleanBinding(() -> table.getSelectionModel().getSelectedItem() == null
+                || !allowed.test(table.getSelectionModel().getSelectedItem()), table.getSelectionModel().selectedItemProperty()));
+        return b;
+    }
+
+    static void primary(Button button) { button.getStyleClass().remove("secondary"); button.getStyleClass().add("primary"); }
+
+    static void visible(boolean allowed, Region... nodes) { for (var n : nodes) { n.setVisible(allowed); n.setManaged(allowed); } }
+
+    /** A column showing a coloured chip; {@code style} picks the chip class from the row (e.g. state-done). */
+    static <T> TableColumn<T, String> chip(String title, Function<T, String> text, Function<T, String> style) {
+        var column = new TableColumn<T, String>(title); column.setSortable(false); column.setMinWidth(120);
+        column.setCellValueFactory(row -> new ReadOnlyStringWrapper(text.apply(row.getValue())));
+        column.setCellFactory(ignored -> new TableCell<>() {
+            @Override protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty); setText(null);
+                if (empty || value == null || getTableRow() == null || getTableRow().getItem() == null) { setGraphic(null); return; }
+                var chip = label(value, "status-chip"); var css = style.apply(getTableRow().getItem());
+                if (css != null) chip.getStyleClass().add(css);
+                setGraphic(chip);
+            }
+        });
+        return column;
+    }
+
+    /** A column whose text gets a style class (e.g. plan-late) chosen from the row. */
+    static <T> TableColumn<T, String> styled(String title, Function<T, String> text, Function<T, String> style) {
+        var column = new TableColumn<T, String>(title); column.setSortable(false); column.setMinWidth(110);
+        column.setCellValueFactory(row -> new ReadOnlyStringWrapper(text.apply(row.getValue())));
+        column.setCellFactory(ignored -> new TableCell<>() {
+            @Override protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty);
+                getStyleClass().removeAll("plan-late", "plan-ok");
+                setText(empty ? null : value);
+                if (!empty && getTableRow() != null && getTableRow().getItem() != null) {
+                    var css = style.apply(getTableRow().getItem());
+                    if (css != null) getStyleClass().add(css);
+                }
+            }
+        });
+        return column;
+    }
+
+    /** Toggle buttons for table views, remembering the last choice per screen. */
+    static ToggleGroup views(HBox holder, Preferences prefs, List<String> options) {
+        var group = new ToggleGroup(); holder.getStyleClass().add("view-switch");
+        for (var option : options) { var t = new ToggleButton(option); t.setToggleGroup(group); t.setUserData(option); t.getStyleClass().add("view-toggle"); holder.getChildren().add(t); }
+        String remembered = options.getFirst();
+        try { remembered = prefs.get("view", remembered); } catch (RuntimeException ignored) { /* default view */ }
+        for (var toggle : group.getToggles()) if (toggle.getUserData().equals(remembered)) group.selectToggle(toggle);
+        if (group.getSelectedToggle() == null) group.selectToggle(group.getToggles().getFirst());
+        group.selectedToggleProperty().addListener((o, a, b) -> {
+            if (b == null) { group.selectToggle(a); return; }
+            try { prefs.put("view", (String) b.getUserData()); } catch (RuntimeException ignored) { /* optional preference */ }
+        });
+        return group;
+    }
+
+    /** A panel heading with a title on the left and nodes on the right. */
+    static HBox heading(String title, javafx.scene.Node... right) {
+        var space = new Region(); HBox.setHgrow(space, Priority.ALWAYS);
+        var head = new HBox(10, label(title, "section-title"), space); head.getChildren().addAll(right); head.setAlignment(Pos.CENTER_LEFT);
+        return head;
+    }
+
+    static boolean confirm(RegulonDesktop app, String header, String question) {
+        var alert = new Alert(Alert.AlertType.CONFIRMATION, question, ButtonType.OK, ButtonType.CANCEL);
+        alert.initOwner(app.window()); alert.setHeaderText(header);
+        Optional<ButtonType> answer = alert.showAndWait();
+        return answer.orElse(ButtonType.CANCEL) == ButtonType.OK;
+    }
+
+    /** A grid number field: right aligned, fixed width. */
+    static TextField cell(String text, double width) {
+        var field = new TextField(text); field.setPrefWidth(width); field.setMaxWidth(width); field.setAlignment(Pos.CENTER_RIGHT); field.getStyleClass().add("grid-cell");
+        return field;
+    }
+
+    static void invalid(TextField field, boolean invalid) {
+        if (invalid) { if (!field.getStyleClass().contains("grid-invalid")) field.getStyleClass().add("grid-invalid"); }
+        else field.getStyleClass().remove("grid-invalid");
+    }
+
+    /** Parses a whole number from a cell; blank = 0; anything else → -1. */
+    static long whole(TextField field) {
+        var text = field.getText() == null ? "" : field.getText().strip();
+        if (text.isEmpty()) return 0;
+        return text.matches("[0-9]{1,9}") ? Long.parseLong(text) : -1;
+    }
+
+    /** A wrapping hint line that keeps its full height inside dialogs. */
+    static Label hint(String text) {
+        var label = label(text, "form-hint"); label.setWrapText(true); label.setMaxWidth(Double.MAX_VALUE); label.setMinHeight(Region.USE_PREF_SIZE);
+        return label;
+    }
+
+    /** Tabs sized to the selected tab's table instead of the tab pane's default height. */
+    static TabPane tabs(Tab... tabs) {
+        var pane = new TabPane(tabs);
+        Runnable fit = () -> {
+            var selected = pane.getSelectionModel().getSelectedItem();
+            if (selected != null && selected.getContent() instanceof Region region && region.getPrefHeight() > 0) pane.setPrefHeight(region.getPrefHeight() + 56);
+        };
+        pane.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> fit.run());
+        fit.run();
+        pane.setMinHeight(Region.USE_PREF_SIZE); pane.setMaxHeight(Region.USE_PREF_SIZE);
+        return pane;
+    }
+
+    /** A column with a preferred width (long codes such as demo order numbers). */
+    static <T> TableColumn<T, String> wide(TableColumn<T, String> column, double width) { column.setPrefWidth(width); return column; }
+
+    static Dialog<ButtonType> dialog(RegulonDesktop app, String title) {
+        var dialog = new Dialog<ButtonType>(); dialog.initOwner(app.window()); dialog.setTitle(title);
+        dialog.getDialogPane().getStylesheets().add(FloorKit.class.getResource("regulon.css").toExternalForm());
+        dialog.setResizable(true);
+        return dialog;
+    }
+}
