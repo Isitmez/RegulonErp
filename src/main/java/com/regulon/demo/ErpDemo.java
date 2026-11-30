@@ -83,7 +83,7 @@ public final class ErpDemo {
         var product=backend.products().create(admin,"DEMO-TEE","Cotton T-shirt");
         var medium=backend.products().createVariant(admin,product.id(),"DEMO-TEE-M-BLUE","M","BLUE");
         var large=backend.products().createVariant(admin,product.id(),"DEMO-TEE-L-BLUE","L","BLUE");
-        var fabric=backend.materials().create(admin,"DEMO-FABRIC","Cotton fabric",MaterialUnit.METER);
+        var fabric=backend.materials().create(admin,"DEMO-FABRIC","Single jersey 100% cotton",MaterialUnit.METER);
         var warehouse=backend.warehouses().create(admin,"DEMO-MAIN","Demo main warehouse");
         var order=backend.orders().create(admin,"DEMO-SO-500",customer.id());
         var mediumLine=backend.orders().addLine(admin,order.id(),medium.id(),300);
@@ -142,6 +142,8 @@ public final class ErpDemo {
             backend.shipments().addItem(admin,shipment.id(),stock.id(),stock.availableQuantity());
         }
         var posted=backend.shipments().post(admin,"DEMO-SHIP-POST",shipment.id());
+
+        TextileCatalogSeed.seed(backend,admin,product.id(),fabric.id());
 
         var mediumQuality=backend.quality().summary(admin,mediumProduction.id());
         var largeQuality=backend.quality().summary(admin,largeProduction.id());

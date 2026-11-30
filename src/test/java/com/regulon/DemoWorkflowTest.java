@@ -63,4 +63,24 @@ class DemoWorkflowTest {
         var failure = assertThrows(RegulonException.class, () -> ErpDemo.run(new DatabaseConfig(file, 5000), "demo password 123".toCharArray()));
         assertEquals(ErrorCode.INVALID_INPUT, failure.code());
     }
+
+    @Test
+    void demoCreatesTextileCatalog() {
+        var config = new DatabaseConfig(folder.resolve("textile.db"), 5000);
+        var result = ErpDemo.run(config, "demo password 123".toCharArray());
+        var backend = Backend.initialize(config);
+        var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
+        try {
+            assertTrue(backend.referenceData().colors(admin).size() >= 4);
+            assertTrue(backend.referenceData().sizeSets(admin).size() >= 2);
+            var fabric = backend.materials().spec(admin, result.materialId()).orElseThrow();
+            assertEquals(com.regulon.inventory.domain.MaterialCategory.FABRIC, fabric.category());
+            assertEquals(100, fabric.composition().values().stream().mapToInt(Integer::intValue).sum());
+            var tee = backend.products().list(admin).stream().filter(p -> p.code().equals("DEMO-TEE")).findFirst().orElseThrow();
+            var spec = backend.products().spec(admin, tee.id()).orElseThrow();
+            assertEquals(result.materialId(), spec.mainFabricId());
+            assertFalse(backend.products().measurements(admin, tee.id()).isEmpty());
+            assertTrue(backend.products().specs(admin).size() >= 3, "tee, polo and sweatshirt should have technical cards");
+        } finally { backend.auth().logout(admin); }
+    }
 }
