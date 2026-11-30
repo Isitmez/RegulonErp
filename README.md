@@ -6,6 +6,8 @@ Her geliştirici kendi bilgisayarındaki veritabanıyla çalışır.
 
 Yeni modüller ve kullanım: [Tamamlanan ERP iş akışları](docs/completed-workflows.md).
 
+**Tekstil ana verisi:** Master Data altında kumaş/aksesuar kartları (örme/dokuma, örgü tipi, gramaj, en, çekme, elyaf içeriği %), renk kartelası ve beden setleri; Products altında sekmeli ürün kartı (teknik föy, beden × renk varyant üretimi, ölçü tablosu, beden bazlı reçete). Tasarım: [docs/superpowers/specs/2026-11-30-textile-master-data-design.md](docs/superpowers/specs/2026-11-30-textile-master-data-design.md).
+
 
 ## Gereksinimler
 

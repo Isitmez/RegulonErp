@@ -10,7 +10,7 @@ Material quantities use integer thousandths of their base unit; garment quantiti
 
 ## Schema
 
-Current schema version: **8**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
+Current schema version: **9**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
 
 | Versions | Records |
 | --- | --- |
@@ -19,6 +19,9 @@ Current schema version: **8**. MigrationRunner validates contiguous versions, ap
 | V005 | Quality, approved finished stock, shipments, costing |
 | V006–V007 | Collections/models, transfers, due dates, deliveries, returns, subcontracting |
 | V008 | Activity history, return quality/replacements, subcontract sewing/cost integration |
+| V009 | Textile master data: colours, size sets, material and product technical cards, fibre composition, measurement charts |
+
+Textile master data sits beside the base records in 1:1 detail tables, so records without detail keep working. A material card (`material_specs`, `material_compositions`) holds category, knit/woven construction, structure, g/m², width (mm), shrinkage (per-mille) and a fibre composition that totals 100 %. A product technical card (`product_specs`) holds garment type, target group, fit, neckline, sleeve, main fabric (must be a FABRIC card) and size set. Measurement charts (`product_measurements`) store millimetres per point and size. Variants can be generated as size × colour from the palette (SKU `PRODUCT-SIZE-COLOURCODE`), and per-size recipes create one BOM version per variant from the main fabric plus shared trims.
 
 Order lines reference product variants. Production uses an order line and immutable BOM snapshot. Cutting consumes allocated material lots; sewing feeds quality inspection; approved stock can be shipped. Shipment posting changes stock and order fulfillment atomically.
 
