@@ -67,7 +67,7 @@ class DemoWorkflowTest {
         var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
         try {
             var cutting = backend.lays().overview(admin);
-            assertEquals(2, cutting.lays().size());
+            assertEquals(3, cutting.lays().size());
             assertEquals(java.util.Set.of(com.regulon.cutting.domain.LayStatus.COMPLETED, com.regulon.cutting.domain.LayStatus.PLANNED),
                     cutting.lays().stream().map(l -> l.status()).collect(java.util.stream.Collectors.toSet()));
             assertEquals(1, cutting.openLays());
