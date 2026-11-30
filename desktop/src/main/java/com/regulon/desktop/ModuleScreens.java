@@ -46,7 +46,7 @@ final class ModuleScreens {
         switch (name) {
             case "Material Requirements" -> new RequirementsScreens(app).show(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> new CuttingScreens(app).show();
             case "Sewing" -> new SewingScreens(app).show(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> new CostingScreens(app).show();
-            case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> new ReportsScreens(app).show(); case "Master Data" -> definitions(); case "Administration" -> management();
+            case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> new ReportsScreens(app).show(); case "Master Data" -> definitions(); case "Administration" -> new AdministrationScreens(app).show();
             default -> throw new IllegalArgumentException("Unknown module");
         }
     }
@@ -242,26 +242,4 @@ final class ModuleScreens {
     private void createSupplier() { edit(form("New supplier").text("code", "Code", "").text("name", "Supplier name", "").text("email", "Email (optional)", "").text("phone", "Phone (optional)", ""), d -> { String code = d.text("code"), name = d.text("name"), email = d.text("email"), phone = d.text("phone"); load(() -> b.suppliers().create(s, code, name, email, phone), () -> app.navigate("Master Data")); }); }
     private void createWarehouse() { edit(form("New warehouse").text("code", "Warehouse code", "").text("name", "Warehouse name", ""), d -> { String code = d.text("code"), name = d.text("name"); load(() -> b.warehouses().create(s, code, name), () -> app.navigate("Master Data")); }); }
 
-    private void management() {
-        var content = app.page("Administration", "Users, role assignments, security history and database backups.");
-        app.run(() -> b.auth().listUsers(s), users -> {
-            var list = table(users, col("User", UserView::username), col("Status", u -> u.active() ? "Active" : "Inactive"), col("Roles", u -> u.roles().stream().map(Display::role).sorted().collect(java.util.stream.Collectors.joining(", "))));
-            content.getChildren().addAll(tools(action("+ User", Permission.MANAGE_USERS, this::createUser), selected("Edit roles", Permission.MANAGE_USERS, list, this::editRoles),
-                    selected("Toggle active status", Permission.MANAGE_USERS, list, user -> load(() -> { b.auth().setActive(s, user.id(), !user.active()); return true; }, () -> app.navigate("Administration"))), action("Create backup", Permission.MANAGE_BACKUPS, this::backup)), panel("Users", list));
-            app.run(() -> all((l, o) -> b.reports().securityAudit(s, l, o)), events -> content.getChildren().add(panel("Security history", table(events, col("Event", e -> Display.audit(e.eventType())), col("Time (TRT)", e -> Display.time(java.time.Instant.ofEpochMilli(e.occurredAtMillis()).toString()))))));
-        });
-    }
-    private EntryForm roleFields(EntryForm f, Set<Role> current) { for (var role : Role.values()) f.check(role.name(), Display.role(role), current.contains(role)); return f; }
-    private Set<Role> roles(EntryForm.Values data) { var roles = EnumSet.noneOf(Role.class); for (var role : Role.values()) if (data.checked(role.name())) roles.add(role); return Set.copyOf(roles); }
-    private void createUser() {
-        edit(roleFields(form("Create user").text("username", "Username", "").secret("password", "Password (12–128 characters)"), Set.of(Role.VIEWER)), data -> {
-            String username = data.text("username"); char[] secret = data.secret("password"); var roles = roles(data);
-            load(() -> { try { return b.auth().createUser(s, username, secret, roles); } finally { Arrays.fill(secret, '\0'); } }, () -> app.navigate("Administration"));
-        });
-    }
-    private void editRoles(UserView user) { edit(roleFields(form("Roles - " + user.username()), user.roles()), data -> { var roles = roles(data); load(() -> { b.auth().setRoles(s, user.id(), roles); return true; }, () -> app.navigate("Administration")); }); }
-    private void backup() {
-        var chooser = new FileChooser(); chooser.setTitle("New REGULON backup"); chooser.setInitialFileName("regulon-" + LocalDate.now() + "-" + System.currentTimeMillis() + ".db"); var selected = chooser.showSaveDialog(app.window());
-        if (selected != null) app.run(() -> b.backups().create(s, selected.toPath()), path -> app.showNotice("Backup created: " + path.getFileName()));
-    }
 }
