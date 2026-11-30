@@ -120,7 +120,7 @@ final class CommercialSeed {
         backend.cutting().autoAllocate(admin, cut.id(), 300);
         backend.cutting().complete(admin, "DEMO-NORD-CUT-1", cut.id(), 150, backend.cutting().suggestConsumption(admin, cut.id()).inputs());
         var sewing = backend.sewing().receive(admin, backend.numbering().next(admin, com.regulon.numbering.DocumentType.SEWING), cut.id(), 150);
-        backend.sewing().recordProgress(admin, "DEMO-NORD-SEW-1", sewing.id(), 96, 2, "Needle damage");
+        backend.sewing().recordOutputs(admin, "DEMO-NORD-SEW-1", today.minusDays(5), List.of(new com.regulon.sewing.domain.SewingOutputInput(sewing.id(), 96, 2, "Needle damage")));
 
         // A draft polo order from the demo customer: prices follow the quantity tiers as lines change.
         var poloOrder = backend.orders().create(admin, "DEMO-SO-POLO-02", customerId);

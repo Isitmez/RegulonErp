@@ -37,7 +37,8 @@ final class QualitySeed {
         if (item.isEmpty()) return;
         long production = item.get().production().id();
         var record = backend.sewing().list(admin, production).getFirst();
-        if (record.pendingQuantity() > 0) backend.sewing().recordProgress(admin, "DEMO-NORD-SEW-2", record.id(), record.pendingQuantity(), 0, null);
+        if (record.pendingQuantity() > 0) backend.sewing().recordOutputs(admin, "DEMO-NORD-SEW-2", java.time.LocalDate.now().minusDays(4),
+                java.util.List.of(new com.regulon.sewing.domain.SewingOutputInput(record.id(), record.pendingQuantity(), 0, null)));
         var inspection = backend.quality().createInspection(admin, backend.numbering().next(admin, DocumentType.INSPECTION), record.id(), warehouse, 100);
         backend.quality().recordInspection(admin, "DEMO-NORD-QC-AUDIT", inspection.id(), 0, 0,
                 found("SEW-UNEVEN", 1, "FIN-THREADS", 1, "SEW-BROKEN", 1), AqlLevel.AQL_2_5, AqlLevel.AQL_4_0);

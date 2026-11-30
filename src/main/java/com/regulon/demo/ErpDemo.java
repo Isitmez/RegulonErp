@@ -131,8 +131,8 @@ public final class ErpDemo {
 
         var mediumSew=backend.sewing().receive(admin,"DEMO-SEW-M",mediumCut.id(),300);
         var largeSew=backend.sewing().receive(admin,"DEMO-SEW-L",largeCut.id(),200);
-        backend.sewing().recordProgress(admin,"DEMO-SEW-POST-M",mediumSew.id(),300,0,null);
-        backend.sewing().recordProgress(admin,"DEMO-SEW-POST-L",largeSew.id(),200,0,null);
+        backend.sewing().recordOutputs(admin,"DEMO-SEW-POST",LocalDate.now().minusDays(9),List.of(
+                new com.regulon.sewing.domain.SewingOutputInput(mediumSew.id(),300,0,null),new com.regulon.sewing.domain.SewingOutputInput(largeSew.id(),200,0,null)));
         backend.costing().recordMaterialCosts(admin,"DEMO-MATERIAL-COST-M",mediumProduction.id(),rates);
         backend.costing().recordMaterialCosts(admin,"DEMO-MATERIAL-COST-L",largeProduction.id(),rates);
         backend.costing().postActualCosts(admin); // sewing labour for the 500 sewn shirts
