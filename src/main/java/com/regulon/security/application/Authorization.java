@@ -71,6 +71,13 @@ public final class Authorization {
         if (session != null) sessions.remove(session.token());
     }
 
+    /** What a single role allows (presentation of the role matrix; authorization always rechecks persisted roles). */
+    public static Set<Permission> permissionsOf(Role role) {
+        var result = java.util.EnumSet.noneOf(Permission.class);
+        for (var permission : Permission.values()) if (allows(Set.of(role), permission)) result.add(permission);
+        return Set.copyOf(result);
+    }
+
     private static boolean allows(Set<Role> roles, Permission permission) {
         if (roles.contains(Role.ADMIN)) return true;
         return switch (permission) {
