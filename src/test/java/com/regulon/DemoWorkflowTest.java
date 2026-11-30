@@ -120,8 +120,12 @@ class DemoWorkflowTest {
             assertTrue(quality.pareto().size() >= 8, "demo inspections log defects of several types");
             assertEquals(1, quality.auditsFailed()); assertEquals(2, quality.auditsPassed());
             var work = backend.quality().work(admin);
-            assertEquals(1, work.open().size(), "the Nordwear inspection waits for its decision");
+            assertTrue(work.open().isEmpty(), "the audited Nordwear pieces were decided");
             assertEquals(48, work.toInspect().getFirst().pieces());
+            var shipping = backend.shipments().overview(admin);
+            assertEquals(39, shipping.ready().getFirst().unassigned(), "99 approved Nordwear tees, 60 on a draft shipment");
+            assertTrue(shipping.shipments().stream().anyMatch(s -> s.stage().equals("DRAFT") && s.cartons() == 2));
+            assertTrue(shipping.shipments().stream().anyMatch(s -> s.stage().equals("DELIVERED") && s.packing() != null));
         } finally { backend.auth().logout(admin); }
     }
 }

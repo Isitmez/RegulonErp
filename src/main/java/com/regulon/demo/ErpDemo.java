@@ -146,6 +146,7 @@ public final class ErpDemo {
         var catalog=TextileCatalogSeed.seed(backend,admin,product.id(),fabric.id());
         CommercialSeed.seed(backend,admin,catalog,product.id(),fabric.id(),customer.id(),supplier.id(),warehouse.id());
         QualitySeed.seed(backend,admin,mediumInspection.id(),largeInspection.id(),warehouse.id());
+        ShipmentSeed.seed(backend,admin,posted.id());
 
         var mediumQuality=backend.quality().summary(admin,mediumProduction.id());
         var largeQuality=backend.quality().summary(admin,largeProduction.id());
