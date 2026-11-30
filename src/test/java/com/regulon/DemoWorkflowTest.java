@@ -122,6 +122,9 @@ class DemoWorkflowTest {
             var work = backend.quality().work(admin);
             assertTrue(work.open().isEmpty(), "the audited Nordwear pieces were decided");
             assertEquals(48, work.toInspect().getFirst().pieces());
+            var purchasing = backend.purchasing().overview(admin);
+            assertFalse(purchasing.suggestions().isEmpty(), "planned sweatshirts need more fabric than stock and open orders");
+            assertTrue(purchasing.orders().stream().anyMatch(o -> o.late(today)), "the EUR trims order is overdue");
             var shipping = backend.shipments().overview(admin);
             assertEquals(39, shipping.ready().getFirst().unassigned(), "99 approved Nordwear tees, 60 on a draft shipment");
             assertTrue(shipping.shipments().stream().anyMatch(s -> s.stage().equals("DRAFT") && s.cartons() == 2));
