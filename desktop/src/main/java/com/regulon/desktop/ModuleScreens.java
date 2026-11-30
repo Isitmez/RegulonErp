@@ -45,8 +45,8 @@ final class ModuleScreens {
     }
     void show(String name) {
         switch (name) {
-            case "Material Requirements" -> requirements(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> cutting();
-            case "Sewing" -> sewing(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> costing();
+            case "Material Requirements" -> requirements(); case "Purchasing" -> new PurchaseScreens(app).show(); case "Cutting" -> new CuttingScreens(app).show();
+            case "Sewing" -> new SewingScreens(app).show(); case "Quality Control" -> new QualityScreens(app).show(); case "Costing" -> new CostingScreens(app).show();
             case "Shipments" -> new ShipmentScreens(app).show(); case "Reports" -> reports(); case "Master Data" -> definitions(); case "Administration" -> management();
             default -> throw new IllegalArgumentException("Unknown module");
         }
@@ -246,85 +246,6 @@ final class ModuleScreens {
             load(() -> b.production().create(s, number, source.line().id(), source.bom().id(), quantity, start, end), () -> app.navigate("Production Planning"));
         }));
     }
-
-    private void cutting() {
-        productionScope("Cutting", "Cutting batches, fabric allocation, consumption and waste records.", (body, production) -> app.run(() -> all((limit, offset) -> b.cutting().list(s, production.id(), limit, offset)), rows -> {
-            var list = table(rows, col("Cutting no.", CuttingRecord::cuttingNumber), col("Planned", r -> Display.number(r.plannedQuantity())), col("Completed", r -> Display.number(r.completedQuantity())), col("Status", r -> Display.status(r.status())));
-            var allocations = new VBox(10);
-            list.getSelectionModel().selectedItemProperty().addListener((obs, old, selected) -> { allocations.getChildren().clear(); if (selected != null) allocations.getChildren().add(panel("Material allocations", table(selected.allocations(), col("Allocation", a -> "" + a.id()), col("Lot", a -> "" + a.lotId()), col("Allocated", a -> Display.quantity(a.quantity()))))); });
-            body.getChildren().setAll(tools(action("+ Cutting batch", Permission.MANAGE_PRODUCTION, () -> numbered(DocumentType.CUTTING, next -> edit(form("Create cutting batch").text("number", "Cutting no.", next).text("quantity", "Planned (units)", "1"), data -> {
-                String number = data.text("number"); long quantity = data.whole("quantity"); load(() -> b.cutting().create(s, number, production.id(), quantity), () -> app.navigate("Cutting"));
-            }))), selected("Allocate fabric", Permission.MANAGE_PRODUCTION, list, this::allocate), selected("Complete cutting", Permission.MANAGE_PRODUCTION, list, this::completeCutting),
-                    selected("Cancel batch", Permission.MANAGE_PRODUCTION, list, row -> load(() -> b.cutting().cancel(s, row.id()), () -> app.navigate("Cutting")))), panel("Cutting batches", list), allocations);
-        }));
-    }
-    private record LotChoice(StockLot lot, String material) { String title() { return material + " · " + lot.lotCode() + " / " + lot.rollCode() + " · " + Display.quantity(lot.availableQuantity()) + " available"; } }
-    private void allocate(CuttingRecord cutting) {
-        app.run(() -> {
-            var choices = new ArrayList<LotChoice>();
-            for (var warehouse : warehouses()) for (var lot : all((limit, offset) -> b.inventory().lots(s, warehouse.id(), limit, offset)))
-                if (lot.availableQuantity() > 0) { var material = b.materials().get(s, lot.materialId()); choices.add(new LotChoice(lot, material.name() + " (" + Display.unit(material.unit()) + ") · " + warehouse.name())); }
-            return choices;
-        }, choices -> edit(form("Allocate material to cutting").pick("lot", "Material / lot / roll", choices, LotChoice::title).text("quantity", "Quantity to allocate (material unit)", "1"), data -> {
-            long lot = data.choice("lot", LotChoice.class).lot().id(), quantity = data.fixed("quantity"); load(() -> b.cutting().allocate(s, cutting.id(), lot, quantity), () -> app.navigate("Cutting"));
-        }));
-    }
-    private void completeCutting(CuttingRecord cutting) {
-        var f = form("Complete cutting - " + cutting.cuttingNumber()).note("Full batch: " + cutting.plannedQuantity() + " units. Enter gross consumption and waste for each allocation; unused allocations may be 0.");
-        for (var allocation : cutting.allocations()) f.text("g-" + allocation.id(), "Allocation " + allocation.id() + " - Gross consumption", Display.quantity(allocation.quantity())).text("w-" + allocation.id(), "Waste (material unit)", "0");
-        edit(f, data -> {
-            var inputs = new ArrayList<CuttingConsumptionInput>(); for (var a : cutting.allocations()) inputs.add(new CuttingConsumptionInput(a.id(), data.fixed("g-" + a.id()), data.fixed("w-" + a.id())));
-            String key = operation(); load(() -> b.cutting().complete(s, key, cutting.id(), cutting.plannedQuantity(), inputs), () -> app.navigate("Cutting"));
-        });
-    }
-
-    private void sewing() {
-        productionScope("Sewing", "Batches received from cutting and completed or rejected production quantities.", (body, production) -> app.run(() -> all((limit, offset) -> b.sewing().list(s, production.id(), limit, offset)), rows -> {
-            var list = table(rows, col("Sewing no.", SewingRecord::sewingNumber), col("Received", r -> Display.number(r.receivedQuantity())), col("Completed", r -> Display.number(r.completedQuantity())), col("Rejected", r -> Display.number(r.rejectedQuantity())), col("Pending", r -> Display.number(r.pendingQuantity())));
-            body.getChildren().setAll(tools(action("+ Receive from cutting", Permission.MANAGE_PRODUCTION, () -> app.run(() -> Map.entry(all((limit, offset) -> b.cutting().list(s, production.id(), limit, offset)), b.numbering().next(s, DocumentType.SEWING)), loaded -> {
-                var cuts = loaded.getKey();
-                edit(form("Receive for sewing").text("number", "Sewing no.", loaded.getValue()).pick("cut", "Cutting batch", cuts.stream().filter(c -> c.completedQuantity() > 0).toList(), CuttingRecord::cuttingNumber).text("quantity", "Received (units)", "1"), data -> {
-                    String number = data.text("number"); long cut = data.choice("cut", CuttingRecord.class).id(), quantity = data.whole("quantity"); load(() -> b.sewing().receive(s, number, cut, quantity), () -> app.navigate("Sewing"));
-                });
-            })), selected("Record progress", Permission.MANAGE_PRODUCTION, list, row -> row.pendingQuantity() > 0, row -> edit(form("Sewing progress").note(row.pendingQuantity() + " units awaiting processing.")
-                    .text("completed", "Completed (units)", "0").text("rejected", "Rejected (units)", "0").text("reason", "Rejection reason", ""), data -> {
-                long completed = data.whole("completed"), rejected = data.whole("rejected"); String reason = data.text("reason"), key = operation();
-                load(() -> b.sewing().recordProgress(s, key, row.id(), completed, rejected, reason), () -> app.navigate("Sewing"));
-            }))), panel("Sewing records", list));
-        }));
-    }
-
-    private void costing() {
-        productionScope("Costing", "Recorded material and operation costs; amounts are in Turkish lira.", (body, production) -> app.run(() -> b.costing().productionSummary(s, production.id()), summary -> {
-            var estimate = label(summary.estimateRecorded() ? Display.money(summary.estimatedTotalMinor()) : "Not recorded", "metric-value");
-            var actual = label(summary.materialCostsRecorded() || summary.operationEntryCount() > 0 ? Display.money(summary.actualTotalMinor()) : "Not recorded", "metric-value");
-            var estimateButton = action("Create estimate", Permission.MANAGE_COSTING, () -> costRates(production, false)); estimateButton.setDisable(summary.estimateRecorded());
-            var materialButton = action("Record material costs", Permission.MANAGE_COSTING, () -> costRates(production, true)); materialButton.setDisable(summary.materialCostsRecorded());
-            body.getChildren().setAll(new HBox(16, panel("Estimated", estimate), panel("Recorded actual costs", actual)), tools(estimateButton, materialButton,
-                    action("+ Operation cost", Permission.MANAGE_COSTING, () -> edit(form("Operation cost").text("description", "Description", "").text("amount", "Amount (TRY)", "0"), data -> {
-                        long amount = data.money("amount"); String description = data.text("description"), key = operation();
-                        load(() -> b.costing().recordOperationCost(s, key, production.id(), description, amount), () -> app.navigate("Costing"));
-                    }))), note("Material cost " + (summary.materialCostsRecorded() ? "recorded." : "has not been recorded; the displayed amount may not represent the full cost.")));
-            app.run(() -> b.costing().operationHistory(s, production.id()), history -> body.getChildren().add(panel("Operation costs", table(history, col("Description", r -> r.description()), col("Amount", r -> Display.money(r.amountMinor())), col("Time (UTC)", r -> r.occurredAt())))));
-        }));
-    }
-    private void costRates(ProductionOrder production, boolean actual) {
-        app.run(() -> {
-            var names = new LinkedHashMap<Long, Material>(); for (var line : b.production().materials(s, production.id())) names.put(line.materialId(), b.materials().get(s, line.materialId()));
-            return new CostOptions(names, b.pricing().suggestedUnitCosts(s, production.id()));
-        }, options -> {
-            var materials = options.materials();
-            var f = form(actual ? "Actual material cost" : "Cost estimate").note("Prices are per whole material unit (TRY), pre-filled from the material cost cards; customer-supplied fabric is 0. Estimates and actual cost records cannot be changed later.");
-            materials.forEach((id, material) -> f.text("m-" + id, material.name() + " · ₺ / " + Display.unit(material.unit()), options.suggested().containsKey(id) ? Display.amountText(options.suggested().get(id)) : "0")); if (!actual) f.text("operation", "Estimated operation total (TRY)", "0");
-            edit(f, data -> {
-                var rates = new HashMap<Long, Long>(); materials.forEach((id, material) -> rates.put(id, data.money("m-" + id))); String key = operation();
-                if (actual) load(() -> b.costing().recordMaterialCosts(s, key, production.id(), rates), () -> app.navigate("Costing"));
-                else { long operation = data.money("operation"); load(() -> b.costing().estimate(s, key, production.id(), rates, operation), () -> app.navigate("Costing")); }
-            });
-        });
-    }
-
-    private record CostOptions(Map<Long, Material> materials, Map<Long, Long> suggested) { }
 
     private void reports() {
         productionScope("Reports", "Production stages, material traceability and lot/roll consumption.", (body, production) -> app.run(() -> b.reports().productionOverview(s, production.id()), overview -> {
