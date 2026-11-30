@@ -98,7 +98,7 @@ public final class Backend {
         customers = new CustomerService(transactions, authorization, customerRepository);
         suppliers = new SupplierService(transactions, authorization, new SupplierRepository());
         products = new ProductService(transactions, authorization, new ProductRepository(), variantRepository);
-        materials = new MaterialService(transactions, authorization, materialRepository);
+        materials = new MaterialService(transactions, authorization, materialRepository, new com.regulon.inventory.persistence.MaterialSpecRepository());
         warehouses = new WarehouseService(transactions, authorization, warehouseRepository);
         var stockRepository = new StockRepository();
         var stockPosting = new StockPosting(stockRepository);
