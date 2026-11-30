@@ -83,4 +83,30 @@ class DemoWorkflowTest {
             assertTrue(backend.products().specs(admin).size() >= 3, "tee, polo and sweatshirt should have technical cards");
         } finally { backend.auth().logout(admin); }
     }
+
+    @Test
+    void demoCreatesCommercialData() {
+        var config = new DatabaseConfig(folder.resolve("commercial.db"), 5000);
+        ErpDemo.run(config, "demo password 123".toCharArray());
+        var backend = Backend.initialize(config);
+        var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
+        try {
+            assertEquals(4, backend.currencies().todaysRates(admin).size());
+            assertEquals(3, backend.pricing().pricings(admin).size());
+            assertTrue(backend.pricing().materialCosts(admin).size() >= 9, "fabrics and trims should be costed");
+            for (var productId : backend.pricing().pricings(admin).keySet()) {
+                var sheet = backend.pricing().sheet(admin, productId);
+                assertTrue(sheet.variants().stream().allMatch(com.regulon.pricing.domain.VariantCost::complete), "every demo variant has a cost");
+                assertTrue(sheet.tiers().getFirst().minMarginBp() > 0, "demo price lists should be profitable");
+            }
+            assertEquals(1, backend.warehouses().owners(admin).size());
+            var orders = backend.orders().search(admin, "DEMO-SO-", null, null, 10, 0);
+            var nord = orders.stream().filter(o -> o.orderNumber().equals("DEMO-SO-NORD-01")).findFirst().orElseThrow();
+            var profit = backend.pricing().orderProfit(admin, nord.id());
+            assertTrue(profit.locked() && profit.complete());
+            assertEquals(560L, profit.lines().getFirst().unitPriceMinor(), "600 tees hit the 500+ tier");
+            var polo = orders.stream().filter(o -> o.orderNumber().equals("DEMO-SO-POLO-02")).findFirst().orElseThrow();
+            assertEquals(650L, backend.pricing().orderProfit(admin, polo.id()).lines().getFirst().unitPriceMinor(), "360 polos hit the 300+ tier");
+        } finally { backend.auth().logout(admin); }
+    }
 }

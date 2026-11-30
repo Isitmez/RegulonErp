@@ -18,12 +18,16 @@ final class TextileCatalogSeed {
 
     private TextileCatalogSeed(Backend backend, Session admin) { this.backend = backend; this.admin = admin; }
 
+    /** Ids the commercial seed builds on. */
+    record Catalog(long white, long black, long navy, long grey, long polo, long sweat, long rib, long pique, long fleece,
+                   long neckLabel, long careLabel, long buttons, long polybag) { }
+
     /** Adds the catalogue around the demo T-shirt ({@code teeId}) and its single-jersey fabric ({@code fabricId}). */
-    static void seed(Backend backend, Session admin, long teeId, long fabricId) {
-        new TextileCatalogSeed(backend, admin).run(teeId, fabricId);
+    static Catalog seed(Backend backend, Session admin, long teeId, long fabricId) {
+        return new TextileCatalogSeed(backend, admin).run(teeId, fabricId);
     }
 
-    private void run(long teeId, long fabricId) {
+    private Catalog run(long teeId, long fabricId) {
         var colours = backend.referenceData();
         long white = colours.createColor(admin, "WHT", "White", "11-0601 TCX", "#F7F7F5").id();
         long black = colours.createColor(admin, "BLK", "Black", "19-4008 TCX", "#1C1C1E").id();
@@ -74,6 +78,7 @@ final class TextileCatalogSeed {
         backend.products().generateVariants(admin, sweat, List.of("S", "M", "L", "XL"), List.of(grey, black));
         backend.boms().generateForProduct(admin, sweat, "V1", consumption(List.of(1_600L, 1_700L, 1_800L, 1_900L, 2_000L, 2_100L)),
                 with(basics, new BomComponentInput(rib, 250)));
+        return new Catalog(white, black, navy, grey, polo, sweat, rib, pique, fleece, neckLabel, careLabel, buttons, polybag);
     }
 
     private long material(String code, String name, MaterialUnit unit) {
