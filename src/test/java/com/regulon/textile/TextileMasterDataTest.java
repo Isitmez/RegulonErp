@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import com.regulon.inventory.domain.*;
 import com.regulon.products.domain.*;
 import com.regulon.security.domain.Role;
+import com.regulon.materials.domain.BomComponentInput;
 import java.util.List;
 import java.util.Map;
 
@@ -244,5 +245,63 @@ class TextileMasterDataTest extends BackendTest {
         backend.products().createVariant(admin, other, "TSH-001-M-NAVY", "XL", "RED");
         fails(ErrorCode.DUPLICATE_OPERATION, () -> backend.products().generateVariants(admin, t.product(), List.of("S", "M"), List.of(t.navy())));
         assertEquals(0, backend.products().listVariants(admin, t.product()).size());
+    }
+
+    // ------------------------------------------------------------------ per-size recipe generator
+
+    protected record Recipe(long product, long fabric, long label, List<ProductVariant> variants) { }
+
+    protected Recipe recipeSetup() {
+        long fabric = fabric("FAB-1");
+        backend.materials().saveSpec(admin, jersey(fabric));
+        long label = backend.materials().create(admin, "LBL-1", "Neck label", MaterialUnit.PIECE).id();
+        long product = backend.products().create(admin, "TSH-001", "Basic tee").id();
+        backend.products().saveSpec(admin, tee(product, fabric, sizeSet()));
+        long navy = backend.referenceData().createColor(admin, "NAVY", "Navy", null, null).id();
+        var variants = backend.products().generateVariants(admin, product, List.of("S", "M"), List.of(navy));
+        return new Recipe(product, fabric, label, variants);
+    }
+
+    @Test
+    void createsOneVersionPerVariant() {
+        var r = recipeSetup();
+        var versions = backend.boms().generateForProduct(admin, r.product(), "V1", Map.of("s", 1_200L, "M", 1_300L),
+                List.of(new BomComponentInput(r.label(), 1_000)));
+        assertEquals(2, versions.size());
+        for (var variant : r.variants()) {
+            var bom = backend.boms().list(admin, variant.id()).getFirst();
+            long expected = variant.size().equals("S") ? 1_200 : 1_300;
+            assertEquals("V1", bom.version());
+            assertTrue(bom.components().contains(new BomComponentInput(r.fabric(), expected)), bom.components().toString());
+            assertTrue(bom.components().contains(new BomComponentInput(r.label(), 1_000)));
+        }
+    }
+
+    @Test
+    void missingSizeRollsBackEverything() {
+        var r = recipeSetup();
+        fails(ErrorCode.BUSINESS_RULE, () -> backend.boms().generateForProduct(admin, r.product(), "V1", Map.of("S", 1_200L), List.of()));
+        for (var variant : r.variants()) assertEquals(List.of(), backend.boms().list(admin, variant.id()));
+    }
+
+    @Test
+    void productWithoutMainFabricRejected() {
+        long product = backend.products().create(admin, "TSH-002", "No fabric").id();
+        backend.products().saveSpec(admin, tee(product, null, null));
+        fails(ErrorCode.BUSINESS_RULE, () -> backend.boms().generateForProduct(admin, product, "V1", Map.of("M", 1_000L), List.of()));
+    }
+
+    @Test
+    void sharedComponentsCannotRepeatMainFabric() {
+        var r = recipeSetup();
+        fails(ErrorCode.INVALID_INPUT, () -> backend.boms().generateForProduct(admin, r.product(), "V1", Map.of("S", 1_200L, "M", 1_300L),
+                List.of(new BomComponentInput(r.fabric(), 100))));
+    }
+
+    @Test
+    void duplicateVersionLabelConflicts() {
+        var r = recipeSetup();
+        backend.boms().generateForProduct(admin, r.product(), "V1", Map.of("S", 1_200L, "M", 1_300L), List.of());
+        fails(ErrorCode.DUPLICATE_OPERATION, () -> backend.boms().generateForProduct(admin, r.product(), "V1", Map.of("S", 1_200L, "M", 1_300L), List.of()));
     }
 }

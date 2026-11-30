@@ -41,4 +41,8 @@ public final class BomRepository {
         return Sql.list(c, "SELECT material_id, quantity_per_unit FROM bom_components WHERE bom_version_id=? ORDER BY material_id",
                 r -> new BomComponentInput(r.getLong(1), r.getLong(2)), versionId);
     }
+
+    public boolean versionExists(Connection c, long variantId, String version) throws SQLException {
+        return Sql.exists(c, "SELECT 1 FROM bom_versions WHERE variant_id=? AND version=?", variantId, version);
+    }
 }
