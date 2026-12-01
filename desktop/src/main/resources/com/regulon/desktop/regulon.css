@@ -538,3 +538,6 @@
 .verdict-pass { -fx-background-color: linear-gradient(to right, #D1FAE5, #ECFDF5); -fx-text-fill: #047857; }
 .verdict-fail { -fx-background-color: linear-gradient(to right, #FEE2E2, #FFF1F2); -fx-text-fill: #B91C1C; }
 .verdict-none { -fx-background-color: #EEF2F8; -fx-text-fill: #64748B; }
+
+/* collections: selected collection card */
+.board-card-active { -fx-border-color: #1E5EFF; -fx-border-width: 2; -fx-background-color: #F5F8FF; }

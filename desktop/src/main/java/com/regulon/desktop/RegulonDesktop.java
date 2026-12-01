@@ -348,15 +348,15 @@ public final class RegulonDesktop extends Application {
             case "Activity History" -> new ActivityScreens(this).show();
             case "Reports" -> new ReportsScreens(this).show();
             case "Home" -> dashboard();
-            case "Orders" -> orders();
+            case "Orders" -> new OrdersScreens(this).show();
             case "Production Planning" -> new ProductionBoard(this).show();
             case "Inventory & Warehouses" -> new InventoryScreens(this).show();
             case "Products" -> catalog.show();
-            case "Model & Collections" -> new CollectionReturnScreens(this).collections();
-            case "Warehouse Transfers" -> new TransferSubcontractScreens(this).transfers();
-            case "Returns & Rework" -> new CollectionReturnScreens(this).returns();
-            case "Subcontracting" -> new TransferSubcontractScreens(this).subcontract();
-            case "Delivery Tracking" -> new FulfillmentScreens(this).showShipments();
+            case "Model & Collections" -> new CollectionsScreens(this).show();
+            case "Warehouse Transfers" -> new TransferScreens(this).show();
+            case "Returns & Rework" -> new ReturnsScreens(this).show();
+            case "Subcontracting" -> new SubcontractScreens(this).show();
+            case "Delivery Tracking" -> new DeliveryScreens(this).show();
             default -> modules.show(name);
         }
     }
@@ -438,39 +438,6 @@ public final class RegulonDesktop extends Application {
         for (var node : row.getChildren()) HBox.setHgrow(node, Priority.ALWAYS);
         return row;
     }
-    private void orders() {
-        var content = page("Orders", "Search by order number and status; select a row to view its details.");
-        var term = new TextField(); term.setPromptText("Search order number…"); HBox.setHgrow(term, Priority.ALWAYS);
-        var status = new ComboBox<OrderStatus>(); status.getItems().add(null); status.getItems().addAll(OrderStatus.values());
-        status.setConverter(new StringConverter<>() {
-            @Override public String toString(OrderStatus value) { return value == null ? "All statuses" : Display.status(value); }
-            @Override public OrderStatus fromString(String value) { throw new UnsupportedOperationException(); }
-        });
-        status.setPromptText("All statuses");
-        var table = orderTable();
-        var count = label("", "muted");
-        int[] offset = {0};
-        var previous = new Button("Previous"); var next = new Button("Next");
-        Runnable load = () -> {
-            String search = term.getText(); OrderStatus selected = status.getValue();
-            run(() -> queries.orders(session, search, selected, offset[0]), rows -> {
-                table.setItems(FXCollections.observableArrayList(rows));
-                previous.setDisable(offset[0] == 0); next.setDisable(rows.size() < DesktopQueries.PAGE_SIZE);
-                count.setText(rows.isEmpty() ? "No records found" : (offset[0] + 1) + "–" + (offset[0] + rows.size()) + " records");
-            });
-        };
-        var search = button("Search", "primary", () -> { offset[0] = 0; load.run(); });
-        term.setOnAction(e -> search.fire());
-        previous.setOnAction(e -> { offset[0] -= DesktopQueries.PAGE_SIZE; load.run(); });
-        next.setOnAction(e -> { offset[0] += DesktopQueries.PAGE_SIZE; load.run(); });
-        var open = button("Open order details  →", "primary", () -> orderDetail(table.getSelectionModel().getSelectedItem().order().id()));
-        open.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
-        table.setOnMouseClicked(e -> { if (e.getClickCount() == 2 && !table.getSelectionModel().isEmpty()) open.fire(); });
-        var create = button("+ New order", "primary", modules::createOrder); create.setVisible(can(Permission.MANAGE_ORDERS)); create.setManaged(can(Permission.MANAGE_ORDERS));
-        content.getChildren().addAll(new HBox(12, term, status, search, create), panel("Order register", table), new HBox(12, previous, next, count, open));
-        load.run();
-    }
-
     void productionDetail(long id) {
         section = "Production Planning";
         markActive(section);

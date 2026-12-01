@@ -5,6 +5,8 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -176,5 +178,69 @@ final class FloorKit {
         dialog.getDialogPane().getStylesheets().add(FloorKit.class.getResource("regulon.css").toExternalForm());
         dialog.setResizable(true);
         return dialog;
+    }
+
+    /** A column with a small progress bar and a caption, e.g. pieces shipped of ordered. */
+    static <T> TableColumn<T, String> meter(String title, java.util.function.ToDoubleFunction<T> ratio, Function<T, String> text) {
+        var column = new TableColumn<T, String>(title); column.setSortable(false); column.setMinWidth(170); column.setPrefWidth(190);
+        column.setCellValueFactory(row -> new ReadOnlyStringWrapper(text.apply(row.getValue())));
+        column.setCellFactory(ignored -> new TableCell<>() {
+            @Override protected void updateItem(String value, boolean empty) {
+                super.updateItem(value, empty); setText(null);
+                if (empty || value == null || getTableRow() == null || getTableRow().getItem() == null) { setGraphic(null); return; }
+                double r = ratio.applyAsDouble(getTableRow().getItem());
+                var bar = Charts.bar(r, r >= 0.999 ? "meter-green" : r >= 0.5 ? "meter-blue" : "meter-violet"); bar.setPrefWidth(64); bar.setMaxWidth(64); bar.setMinWidth(64);
+                var box = new HBox(8, bar, label(value, "grid-total")); box.setAlignment(Pos.CENTER_LEFT);
+                setGraphic(box);
+            }
+        });
+        return column;
+    }
+
+    /** A combo box listing {@code items} through {@code text}. */
+    static <T> ComboBox<T> picker(List<T> items, Function<T, String> text) {
+        var box = new ComboBox<T>(); box.getItems().setAll(items); box.setMaxWidth(Double.MAX_VALUE); box.setPrefWidth(360);
+        box.setConverter(converter(text)); box.setPromptText("Select…");
+        return box;
+    }
+
+    /** A label/field grid for dialogs. */
+    static GridPane form() {
+        var grid = new GridPane(); grid.setHgap(12); grid.setVgap(10);
+        var labels = new ColumnConstraints(); labels.setMinWidth(130);
+        var fields = new ColumnConstraints(); fields.setHgrow(Priority.ALWAYS); fields.setFillWidth(true);
+        grid.getColumnConstraints().addAll(labels, fields);
+        return grid;
+    }
+
+    static void row(GridPane form, String title, javafx.scene.Node input) { form.addRow(form.getRowCount(), label(title, "field-label"), input); }
+
+    /** Numbered steps with check marks for the finished ones and a line between steps. */
+    static HBox stepper(String[] titles, String[] captions, boolean[] done, boolean stopped) {
+        int current = 0; while (current < done.length && done[current]) current++;
+        var row = new HBox(0); row.setAlignment(Pos.CENTER_LEFT); row.getStyleClass().add("stepper");
+        for (int i = 0; i < titles.length; i++) {
+            boolean now = i == current && !stopped;
+            var circle = label(done[i] ? "✓" : Integer.toString(i + 1), done[i] ? "step-done" : now ? "step-current" : "step-todo");
+            var step = new VBox(6, circle, label(titles[i], now ? "step-title-current" : "step-title"), label(captions[i], "form-hint"));
+            step.setAlignment(Pos.CENTER); step.setMinWidth(112);
+            row.getChildren().add(step);
+            if (i < titles.length - 1) { var line = new Region(); line.getStyleClass().add(done[i] && done[i + 1] ? "step-line-done" : "step-line"); HBox.setHgrow(line, Priority.ALWAYS); line.setMinWidth(16); row.getChildren().add(line); }
+        }
+        return row;
+    }
+
+    /** Whole days from an ISO instant (UTC) to now; 0 for null. */
+    static long daysSince(String utc) {
+        if (utc == null) return 0;
+        try { return Math.max(0, java.time.Duration.between(java.time.Instant.parse(utc), java.time.Instant.now()).toDays()); }
+        catch (RuntimeException unparsable) { return 0; }
+    }
+
+    /** The local date of an ISO instant (UTC), or null. */
+    static LocalDate localDate(String utc) {
+        if (utc == null) return null;
+        try { return java.time.Instant.parse(utc).atZone(java.time.ZoneId.systemDefault()).toLocalDate(); }
+        catch (RuntimeException unparsable) { return null; }
     }
 }

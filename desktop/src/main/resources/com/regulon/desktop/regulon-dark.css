@@ -256,3 +256,6 @@
 .verdict-pass { -fx-background-color: #0F2A24; -fx-text-fill: #6EE7B7; }
 .verdict-fail { -fx-background-color: #3B1518; -fx-text-fill: #FCA5A5; }
 .verdict-none { -fx-background-color: #1C2740; -fx-text-fill: #8C9AB3; }
+
+/* collections: selected collection card */
+.board-card-active { -fx-border-color: #6E98FF; -fx-background-color: #131D33; }

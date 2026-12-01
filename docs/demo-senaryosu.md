@@ -21,7 +21,7 @@ yapılan işi vurgulayın.
 | --- | --- | --- | --- |
 | 1 | **Home** | KPI kartları, üretim hattı (Planned → Cut → Sewn → Approved → Shipped), bu ayın cirosu ve marjı | Tüm fabrika tek bakışta; rakamlar canlı veriden. |
 | 2 | **Products** | DEMO-TEE kartı: teknik föy, beden × renk varyantları, **Sewing** sekmesinde operasyonlar ve SAM, **Pricing** sekmesinde kademeli fiyat ve marj | Ürün kartı tekstile özgü: gramaj, en, elyaf, standart dakika. |
-| 3 | **Orders** | DEMO-SO-POLO-02 taslağı → **+ Size × colour grid**: Excel'den blok yapıştırma, canlı toplam ve fiyat kademesi | Yüzlerce adet tek tabloda girilir; fiyat kademeye göre kendiliğinden değişir. |
+| 3 | **Orders** | Sipariş defteri (termin, değer, sevk çubuğu) → **Drafts** görünümünde DEMO-SO-POLO-02 → **+ Size × colour grid**: Excel'den blok yapıştırma, canlı toplam ve fiyat kademesi | Tüm siparişler değer ve ilerlemesiyle tek tabloda; yüzlerce adet tek tabloda girilir, fiyat kademeye göre değişir. |
 | 4 | **Production Planning** | Board / Timeline, **Plan an order…** | Onaylı sipariş tek tıkla planlanır; süre SAM ve hat kapasitesinden. |
 | 5 | **Material Requirements** | Sipariş tablosunda karşılama çubukları; DEMO-SO-SWEAT-03 detayında fleece eksiği; **Buy shortages** ile tedarikçi başına taslak sipariş; **+ New recipe** ile Excel'den reçete | Her siparişin ihtiyacı termin sırasıyla stoktan ve açık siparişlerden karşılanır; eksik ve değeri önceden görülür. |
 | 5b | **Purchasing** | Oluşan taslak siparişler, **Place order**, mal kabul | Taslaklar fiyat ve dövizle gelir; kabul rulo rulo yapılır. |
@@ -32,6 +32,9 @@ yapılan işi vurgulayın.
 | 10 | **Inventory & Warehouses** | "Needs attention" görünümü, bir malzemenin rulo ve hareketleri, **Start count** → **Counted = expected** → bir satırı değiştir → **Save & post** | Stok sayımı farkları tek tıkla düzeltmeye dönüşür; her hareketin kaynağı izlenir. |
 | 11 | **Costing** | Plan–gerçekleşen tablosu, sapma renkleri, iş emri kırılımı → **Post actual costs** | Her iş emrinin maliyeti planla karşılaştırılır; marj öngörülür. |
 | 12 | **Shipments** | **Prepare shipment** → koli sayısı → çeki listesi PDF'i | Sevkiyat, paketleme ve belge tek diyalogda. |
+| 12b | **Delivery Tracking** | Yoldaki SHP-0002 kartı (taşıyıcı, takip no, termin) → **Mark delivered**; zamanında teslim oranı ve sipariş izi | Teslimat siparişin terminiyle karşılaştırılır; gecikenler ayrı listelenir. |
+| 12c | **Returns & Rework** | RET-0003 → **Next step** ile Start rework → Rework done → Quality check → Send replacement | İade, tamir, kalite ve değişim tek ekranda; her adım tek tık. |
+| 12d | **Subcontracting** / **Warehouse Transfers** | SUB-0001'e **Record receipt**; **+ Give to workshop** ile dikim partisinden atölyeye iş; transferde **+ Send stock** → **Send now** | Fason ve depo hareketi tek diyalogda; atölyeye verilen adet dikim hattından düşülür. |
 | 13 | **Reports** | Dönem seçici; Sales (ciro grafiği, en iyi müşteriler), Production & delivery (ilk geçiş verimi, fire), Inventory (kategori halka grafiği), **Traceability** sekmesinde `NW-JERSEY` araması; bir tabloyu Excel'e aktar | Yönetim raporları tek ekranda; bir kumaş topunun hangi siparişe gittiği saniyeler içinde bulunur. |
 | 14 | **Activity History** | Yapılan işlemlerin kullanıcıyla kaydı | Her işlem kim tarafından ne zaman yapıldığıyla izlenir. |
 
@@ -45,7 +48,11 @@ yapılan işi vurgulayın.
 - **Dikim:** iki bant (LINE-1 tişört, LINE-2 örme üst giyim), dört günlük çıktı, kesimden bekleyen iki parti.
 - **Stok:** minimum seviyeler (boyun etiketi ve poşet minimumun altında; fleece ve ribana açık iş emirlerine
   yetmiyor, satın alma önerisi var), kaydedilmiş bir ay sonu sayımı (CNT-0001: 12 etiket eksik, ribana 1,8 m fazla).
-- **Kalite ve sevkiyat:** denetim bekleyen iki dikim partisi, sevke hazır bir sipariş ve taslak bir sevkiyat.
+- **Kalite ve sevkiyat:** denetim bekleyen iki dikim partisi, sevke hazır bir sipariş, taslak bir sevkiyat, yolda bir
+  sevkiyat (SHP-0002, Ekol) ve zamanında teslim edilmiş DEMO-SHIP-480.
+- **Yan süreçler:** üç depo transferi (teslim alınmış, yolda, çıkış bekleyen), Yıldız Konfeksiyon'da iki fason iş
+  (SUB-0001 kısmen döndü, SUB-0002 hazırlanıyor), dört iade (değişimi yolda, tamirde, yeni alınmış, hurdaya ayrılmış)
+  ve iki koleksiyon (SS27 Summer Essentials, AW26 Autumn Loungewear) ile dört model.
 - **Maliyet:** tüm iş emirlerinin planı; kesimi ve dikimi biten işlerin malzeme ve işçilik maliyeti kayıtlı.
 
 ## Olası sorular
