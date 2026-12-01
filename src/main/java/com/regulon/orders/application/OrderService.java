@@ -157,6 +157,24 @@ public final class OrderService {
         });
     }
 
+    /**
+     * The order register (latest 500 orders): customer, due date, pieces, approved and shipped pieces, and the value in the
+     * base currency from the order's line prices (null when no line is priced).
+     */
+    public List<OrderRegisterRow> register(Session session) {
+        return transactions.inTransaction(c -> {
+            authorization.require(c,session,Permission.READ_OPERATIONS);
+            var rows=new java.util.ArrayList<OrderRegisterRow>();
+            for (var row:orders.register(c,500)) {
+                Long value=null;
+                for (var line:pricing.orderProfit(c,row.order().id()).lines())
+                    if (line.revenueBaseMinor()!=null) value=value==null?line.revenueBaseMinor():Math.addExact(value,line.revenueBaseMinor());
+                rows.add(new OrderRegisterRow(row.order(),row.customer(),row.dueDate(),row.lines(),row.products(),row.pieces(),row.approved(),row.shipped(),value));
+            }
+            return List.copyOf(rows);
+        });
+    }
+
     private static void draft(CustomerOrder order) { if (order.status()!=OrderStatus.DRAFT) rule("Only draft order lines can be changed"); }
     private static void rule(String message) { throw new RegulonException(ErrorCode.BUSINESS_RULE,message); }
 }

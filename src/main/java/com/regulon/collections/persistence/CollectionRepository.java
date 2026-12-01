@@ -57,6 +57,25 @@ public final class CollectionRepository {
         return Sql.list(c, "SELECT * FROM garment_models ORDER BY id LIMIT ? OFFSET ?", CollectionRepository::mapModel, limit, offset);
     }
 
+    /** Every model with its product card's range and open demand, by collection then code. */
+    public List<com.regulon.collections.domain.ModelView> modelViews(Connection c) throws SQLException {
+        return Sql.list(c, """
+                SELECT m.*, p.code AS product_code, p.name AS product_name,
+                       (SELECT count(*) FROM product_variants v WHERE v.product_id=m.product_id) AS variants,
+                       (SELECT count(DISTINCT upper(v.size)) FROM product_variants v WHERE v.product_id=m.product_id) AS sizes,
+                       (SELECT count(DISTINCT upper(v.color)) FROM product_variants v WHERE v.product_id=m.product_id) AS colours,
+                       coalesce((SELECT sum(l.quantity) FROM order_lines l JOIN product_variants v ON v.id=l.variant_id JOIN customer_orders o ON o.id=l.order_id
+                                 WHERE v.product_id=m.product_id AND o.status IN ('CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_FULFILLED')), 0) AS open_pieces,
+                       (SELECT count(DISTINCT o.id) FROM order_lines l JOIN product_variants v ON v.id=l.variant_id JOIN customer_orders o ON o.id=l.order_id
+                                 WHERE v.product_id=m.product_id AND o.status IN ('CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_FULFILLED')) AS open_orders,
+                       coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED'
+                                 JOIN finished_stock f ON f.id=i.finished_stock_id JOIN product_variants v ON v.id=f.variant_id WHERE v.product_id=m.product_id), 0) AS shipped
+                FROM garment_models m LEFT JOIN products p ON p.id=m.product_id LEFT JOIN product_collections pc ON pc.id=m.collection_id
+                ORDER BY pc.id IS NULL, pc.code, m.code""",
+                r -> new com.regulon.collections.domain.ModelView(mapModel(r), r.getString("product_code"), r.getString("product_name"),
+                        r.getInt("variants"), r.getInt("sizes"), r.getInt("colours"), r.getLong("open_pieces"), r.getInt("open_orders"), r.getLong("shipped")));
+    }
+
     private static ProductCollection mapCollection(ResultSet r) throws SQLException {
         return new ProductCollection(r.getLong("id"), r.getString("code"), r.getString("name"), r.getString("season"));
     }

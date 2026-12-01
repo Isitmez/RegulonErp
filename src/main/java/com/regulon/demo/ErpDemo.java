@@ -154,6 +154,7 @@ public final class ErpDemo {
         QualitySeed.seed(backend,admin,mediumInspection.id(),largeInspection.id(),warehouse.id());
         ShipmentSeed.seed(backend,admin,posted.id());
         ShopFloorSeed.seed(backend,admin,catalog,warehouse.id());
+        OperationsSeed.seed(backend,admin,catalog,product.id(),warehouse.id());
 
         var mediumQuality=backend.quality().summary(admin,mediumProduction.id());
         var largeQuality=backend.quality().summary(admin,largeProduction.id());

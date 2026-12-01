@@ -68,6 +68,23 @@ public final class OrderRepository {
         }, id);
     }
 
+    /** Orders newest first with customer, due date, line/piece counts and approved/shipped pieces; value is filled by the service. */
+    public List<com.regulon.orders.domain.OrderRegisterRow> register(Connection c, int limit) throws SQLException {
+        return Sql.list(c, """
+                SELECT o.*, cu.name AS customer, sc.due_date,
+                       (SELECT count(*) FROM order_lines l WHERE l.order_id=o.id) AS lines,
+                       (SELECT count(DISTINCT v.product_id) FROM order_lines l JOIN product_variants v ON v.id=l.variant_id WHERE l.order_id=o.id) AS products,
+                       coalesce((SELECT sum(l.quantity) FROM order_lines l WHERE l.order_id=o.id), 0) AS pieces,
+                       coalesce((SELECT sum(f.approved_qty) FROM finished_stock f JOIN production_orders p ON p.id=f.production_order_id
+                                 JOIN order_lines l ON l.id=p.order_line_id WHERE l.order_id=o.id), 0) AS approved,
+                       coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED' WHERE s.order_id=o.id), 0) AS shipped
+                FROM customer_orders o JOIN customers cu ON cu.id=o.customer_id LEFT JOIN order_schedule sc ON sc.order_id=o.id
+                ORDER BY o.id DESC LIMIT ?""",
+                r -> new com.regulon.orders.domain.OrderRegisterRow(map(r), r.getString("customer"),
+                        r.getString("due_date") == null ? null : java.time.LocalDate.parse(r.getString("due_date")),
+                        r.getInt("lines"), r.getInt("products"), r.getLong("pieces"), r.getLong("approved"), r.getLong("shipped"), null), limit);
+    }
+
     private static CustomerOrder map(ResultSet r) throws SQLException {
         return new CustomerOrder(r.getLong("id"), r.getString("order_number"), r.getLong("customer_id"),
                 OrderStatus.valueOf(r.getString("status")), r.getLong("created_by"), r.getString("created_at"));

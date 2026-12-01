@@ -10,7 +10,11 @@ public enum DocumentType {
     SEWING("SEW", "sewing_records", "sewing_number"),
     INSPECTION("QC", "quality_inspections", "inspection_number"),
     SHIPMENT("SHP", "shipments", "shipment_number"),
-    COUNT("CNT", "stock_counts", "count_number");
+    COUNT("CNT", "stock_counts", "count_number"),
+    TRANSFER("TR", "warehouse_transfers", "transfer_number"),
+    SUBCONTRACT("SUB", "subcontract_jobs", "job_number"),
+    RETURN("RET", "customer_returns", "return_number"),
+    REPLACEMENT("RPL", "replacement_dispatches", "dispatch_number");
 
     final String prefix, table, column;
     DocumentType(String prefix, String table, String column) { this.prefix = prefix; this.table = table; this.column = column; }

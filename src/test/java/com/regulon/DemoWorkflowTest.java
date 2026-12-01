@@ -56,6 +56,22 @@ class DemoWorkflowTest {
             assertEquals(290, overview.qualityAccepted());
             assertEquals(290, overview.shippedQuantity());
             assertFalse(backend.history().list(admin, null, null, 50, 0).isEmpty(), "workflow should leave an activity trail");
+
+            // Side processes are seeded so every screen has something to show.
+            var transfers = backend.transfers().views(admin);
+            assertEquals(java.util.Set.of(com.regulon.transfers.domain.TransferStatus.values()),
+                    transfers.stream().map(t -> t.transfer().status()).collect(java.util.stream.Collectors.toSet()), "draft, on the road and received transfers");
+            var jobs = backend.subcontract().views(admin);
+            assertEquals(2, jobs.size());
+            assertTrue(jobs.stream().anyMatch(j -> j.job().status() == com.regulon.subcontract.domain.SubcontractStatus.SENT && j.job().acceptedQuantity() == 8));
+            var stages = backend.returns().views(admin).stream().map(com.regulon.returns.domain.ReturnView::stage).collect(java.util.stream.Collectors.toSet());
+            assertEquals(java.util.EnumSet.of(com.regulon.returns.domain.ReturnView.Stage.RECEIVED, com.regulon.returns.domain.ReturnView.Stage.REWORK,
+                    com.regulon.returns.domain.ReturnView.Stage.REPLACING, com.regulon.returns.domain.ReturnView.Stage.SCRAPPED), stages);
+            assertEquals(4, backend.collections().modelViews(admin).size());
+            assertTrue(backend.shipments().overview(admin).shipments().stream().anyMatch(s -> s.stage().equals("IN_TRANSIT")), "a shipment on the road");
+            var register = backend.orders().register(admin);
+            assertEquals(480, register.stream().filter(r -> r.order().orderNumber().equals("DEMO-SO-500")).findFirst().orElseThrow().shipped());
+            assertTrue(register.stream().anyMatch(r -> r.valueBaseMinor() != null && r.valueBaseMinor() > 0), "priced orders carry a value");
         } finally { backend.auth().logout(admin); }
     }
 
@@ -155,7 +171,7 @@ class DemoWorkflowTest {
             assertFalse(purchasing.suggestions().isEmpty(), "planned sweatshirts need more fabric than stock and open orders");
             assertTrue(purchasing.orders().stream().anyMatch(o -> o.late(today)), "the EUR trims order is overdue");
             var shipping = backend.shipments().overview(admin);
-            assertEquals(39, shipping.ready().getFirst().unassigned(), "99 approved Nordwear tees, 60 on a draft shipment");
+            assertEquals(19, shipping.ready().getFirst().unassigned(), "99 approved Nordwear tees: 60 on a draft shipment, 20 on the road");
             assertTrue(shipping.shipments().stream().anyMatch(s -> s.stage().equals("DRAFT") && s.cartons() == 2));
             assertTrue(shipping.shipments().stream().anyMatch(s -> s.stage().equals("DELIVERED") && s.packing() != null));
         } finally { backend.auth().logout(admin); }

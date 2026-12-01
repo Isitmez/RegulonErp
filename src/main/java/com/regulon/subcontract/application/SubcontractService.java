@@ -16,8 +16,12 @@ import com.regulon.security.domain.Session;
 import com.regulon.sewing.domain.SewingRecord;
 import com.regulon.sewing.domain.SewingStatus;
 import com.regulon.sewing.persistence.SewingRepository;
+import com.regulon.numbering.DocumentType;
+import com.regulon.numbering.Numbering;
+import com.regulon.subcontract.domain.SubcontractCandidate;
 import com.regulon.subcontract.domain.SubcontractJob;
 import com.regulon.subcontract.domain.SubcontractStatus;
+import com.regulon.subcontract.domain.SubcontractView;
 import com.regulon.subcontract.persistence.SubcontractRepository;
 import com.regulon.suppliers.persistence.SupplierRepository;
 import java.nio.charset.StandardCharsets;
@@ -56,16 +60,10 @@ public final class SubcontractService {
     public SubcontractJob create(Session session, String jobNumber, long productionId, long supplierId, long quantity, LocalDate dueDate, long agreedCostMinor) {
         String number = code(jobNumber);
         id(productionId); id(supplierId);
-        if (quantity <= 0 || quantity > 1_000_000_000L || dueDate == null || agreedCostMinor < 0 || agreedCostMinor > 1_000_000_000_000L)
-            invalid("Invalid subcontract quantity, date or cost");
+        terms(quantity, dueDate, agreedCostMinor);
         return transactions.inTransaction(c -> {
             long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
-            var production = productions.find(c, productionId).orElseThrow(() -> missing("Production order"));
-            if (production.status() == ProductionStatus.CANCELLED) throw rule("Cancelled production cannot be subcontracted");
-            if (suppliers.find(c, supplierId).isEmpty()) throw missing("Supplier");
-            if (dueDate.isBefore(production.plannedStart())) invalid("Due date cannot precede planned production start");
-            if (quantity > production.quantity() - jobs.assigned(c, productionId)) throw rule("Subcontract assignments exceed production quantity");
-            return job(c, jobs.insert(c, number, productionId, supplierId, quantity, dueDate, agreedCostMinor, actor));
+            return job(c, createIn(c, actor, number, productionId, supplierId, quantity, dueDate, agreedCostMinor));
         });
     }
 
@@ -74,19 +72,7 @@ public final class SubcontractService {
         id(jobId); id(sewingRecordId);
         return transactions.inTransaction(c -> {
             long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
-            var job = job(c, jobId);
-            if (job.status() == SubcontractStatus.RECEIVED) throw rule("Completed jobs cannot be linked");
-            if (jobs.sewingLink(c, jobId).isPresent()) throw duplicate();
-            var record = sewing(c, sewingRecordId);
-            activeProduction(c, job.productionOrderId());
-            if (record.productionOrderId() != job.productionOrderId() || record.status() != SewingStatus.IN_PROGRESS)
-                throw rule("Choose an in-progress sewing record belonging to this production");
-            if (job.remainingQuantity() > record.pendingQuantity() - jobs.reserved(c, sewingRecordId, jobId))
-                throw rule("Workshop assignment exceeds unreserved sewing quantity");
-            jobs.attach(c, job, sewingRecordId, actor);
-            ActivityRepository.record(c, actor, "Subcontracting", "SEWING_LINKED", job.jobNumber(),
-                    "Sewing #" + sewingRecordId + "; historical receipt quantities remain unchanged");
-            return job;
+            return attachIn(c, actor, jobId, sewingRecordId);
         });
     }
 
@@ -94,15 +80,73 @@ public final class SubcontractService {
         id(id);
         return transactions.inTransaction(c -> {
             long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
-            var job = job(c, id);
-            if (job.status() != SubcontractStatus.DRAFT) throw duplicate();
-            if (productions.find(c, job.productionOrderId()).orElseThrow(() -> missing("Production order")).status() == ProductionStatus.CANCELLED)
-                throw rule("Cancelled production cannot be subcontracted");
-            linkedRecord(c, job);
-            activeProduction(c, job.productionOrderId());
-            jobs.send(c, id, actor);
+            sendIn(c, actor, id);
             return job(c, id);
         });
+    }
+
+    /**
+     * Gives pending pieces of an in-progress sewing record to a workshop in one step: creates the job for that record's
+     * production (a blank number takes the next SUB-0001 style number), links the record and, with {@code sendNow}, sends it.
+     */
+    public SubcontractJob start(Session session, String jobNumber, long sewingRecordId, long supplierId, long quantity, LocalDate dueDate,
+                                long agreedCostMinor, boolean sendNow) {
+        String typed = jobNumber == null || jobNumber.isBlank() ? null : code(jobNumber);
+        id(sewingRecordId); id(supplierId);
+        terms(quantity, dueDate, agreedCostMinor);
+        return transactions.inTransaction(c -> {
+            long actor = authorization.require(c, session, Permission.MANAGE_PRODUCTION);
+            var record = sewing(c, sewingRecordId);
+            String number = typed != null ? typed : Numbering.next(c, DocumentType.SUBCONTRACT, 0);
+            long id = createIn(c, actor, number, record.productionOrderId(), supplierId, quantity, dueDate, agreedCostMinor);
+            attachIn(c, actor, id, sewingRecordId);
+            if (sendNow) sendIn(c, actor, id);
+            return job(c, id);
+        });
+    }
+
+    private long createIn(Connection c, long actor, String number, long productionId, long supplierId, long quantity, LocalDate dueDate, long agreedCostMinor) throws SQLException {
+        var production = productions.find(c, productionId).orElseThrow(() -> missing("Production order"));
+        if (production.status() == ProductionStatus.CANCELLED) throw rule("Cancelled production cannot be subcontracted");
+        var supplier = suppliers.find(c, supplierId).orElseThrow(() -> missing("Supplier"));
+        if (dueDate.isBefore(production.plannedStart())) invalid("Due date cannot precede planned production start");
+        if (quantity > production.quantity() - jobs.assigned(c, productionId)) throw rule("Subcontract assignments exceed production quantity");
+        long id = jobs.insert(c, number, productionId, supplierId, quantity, dueDate, agreedCostMinor, actor);
+        ActivityRepository.record(c, actor, "Subcontracting", "CREATED", number,
+                production.productionNumber() + " · " + quantity + " pcs → " + supplier.name() + " · due " + dueDate);
+        return id;
+    }
+
+    private SubcontractJob attachIn(Connection c, long actor, long jobId, long sewingRecordId) throws SQLException {
+        var job = job(c, jobId);
+        if (job.status() == SubcontractStatus.RECEIVED) throw rule("Completed jobs cannot be linked");
+        if (jobs.sewingLink(c, jobId).isPresent()) throw duplicate();
+        var record = sewing(c, sewingRecordId);
+        activeProduction(c, job.productionOrderId());
+        if (record.productionOrderId() != job.productionOrderId() || record.status() != SewingStatus.IN_PROGRESS)
+            throw rule("Choose an in-progress sewing record belonging to this production");
+        if (job.remainingQuantity() > record.pendingQuantity() - jobs.reserved(c, sewingRecordId, jobId))
+            throw rule("Workshop assignment exceeds unreserved sewing quantity");
+        jobs.attach(c, job, sewingRecordId, actor);
+        ActivityRepository.record(c, actor, "Subcontracting", "SEWING_LINKED", job.jobNumber(),
+                record.sewingNumber() + "; historical receipt quantities remain unchanged");
+        return job;
+    }
+
+    private void sendIn(Connection c, long actor, long id) throws SQLException {
+        var job = job(c, id);
+        if (job.status() != SubcontractStatus.DRAFT) throw duplicate();
+        if (productions.find(c, job.productionOrderId()).orElseThrow(() -> missing("Production order")).status() == ProductionStatus.CANCELLED)
+            throw rule("Cancelled production cannot be subcontracted");
+        linkedRecord(c, job);
+        activeProduction(c, job.productionOrderId());
+        jobs.send(c, id, actor);
+        ActivityRepository.record(c, actor, "Subcontracting", "SENT", job.jobNumber(), job.quantity() + " pcs sent to the workshop");
+    }
+
+    private static void terms(long quantity, LocalDate dueDate, long agreedCostMinor) {
+        if (quantity <= 0 || quantity > 1_000_000_000L || dueDate == null || agreedCostMinor < 0 || agreedCostMinor > 1_000_000_000_000L)
+            invalid("Invalid subcontract quantity, date or cost");
     }
 
     /**
@@ -163,6 +207,22 @@ public final class SubcontractService {
     }
 
     // ------------------------------------------------------------------ reading
+
+    /** Workshop jobs with production, order, garment and workshop names (latest 500). */
+    public List<SubcontractView> views(Session session) {
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS);
+            return jobs.views(c, 500);
+        });
+    }
+
+    /** In-progress sewing records with pieces that can still be given to a workshop. */
+    public List<SubcontractCandidate> candidates(Session session) {
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS);
+            return jobs.candidates(c);
+        });
+    }
 
     public OptionalLong linkedSewing(Session session, long jobId) {
         id(jobId);

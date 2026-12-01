@@ -7,6 +7,8 @@ import com.regulon.returns.domain.ReplacementDispatch;
 import com.regulon.returns.domain.ReturnRecord;
 import com.regulon.returns.domain.ReturnRelease;
 import com.regulon.returns.domain.ReturnStatus;
+import com.regulon.returns.domain.ReturnView;
+import com.regulon.returns.domain.ReturnableItem;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -48,6 +50,47 @@ public final class ReturnRepository {
 
     public List<ReturnRecord> list(Connection c, int limit, int offset) throws SQLException {
         return Sql.list(c, "SELECT * FROM customer_returns ORDER BY id LIMIT ? OFFSET ?", ReturnRepository::map, limit, offset);
+    }
+
+    /** Returns with shipment, order, garment, quality release and replacement progress: open ones first, newest first. */
+    public List<ReturnView> views(Connection c, int limit) throws SQLException {
+        return Sql.list(c, """
+                SELECT r.*, s.shipment_number, o.id AS order_id, o.order_number, cu.name AS customer, pr.id AS product_id, pr.code AS product_code,
+                       pr.name AS product_name, v.size, v.color,
+                       (SELECT min(e.occurred_at) FROM return_events e WHERE e.return_id=r.id) AS received_at,
+                       (SELECT max(e.occurred_at) FROM return_events e WHERE e.return_id=r.id) AS updated_at,
+                       q.id AS release_id, coalesce(q.accepted_quantity, 0) AS accepted, coalesce(q.rejected_quantity, 0) AS rejected,
+                       coalesce((SELECT sum(d.quantity) FROM replacement_dispatches d WHERE d.release_id=q.id), 0) AS replaced,
+                       coalesce((SELECT sum(d.quantity) FROM replacement_dispatches d WHERE d.release_id=q.id AND d.delivered_at IS NOT NULL), 0) AS replaced_delivered,
+                       (SELECT d.id FROM replacement_dispatches d WHERE d.release_id=q.id AND d.delivered_at IS NULL ORDER BY d.id DESC LIMIT 1) AS open_dispatch_id,
+                       (SELECT d.dispatch_number FROM replacement_dispatches d WHERE d.release_id=q.id AND d.delivered_at IS NULL ORDER BY d.id DESC LIMIT 1) AS open_dispatch_number,
+                       sd.receiver, sd.address
+                FROM customer_returns r JOIN shipment_items i ON i.id=r.shipment_item_id JOIN shipments s ON s.id=i.shipment_id
+                JOIN customer_orders o ON o.id=s.order_id JOIN customers cu ON cu.id=o.customer_id
+                JOIN finished_stock f ON f.id=i.finished_stock_id JOIN product_variants v ON v.id=f.variant_id JOIN products pr ON pr.id=v.product_id
+                LEFT JOIN return_releases q ON q.return_id=r.id LEFT JOIN shipment_delivery sd ON sd.shipment_id=s.id
+                ORDER BY CASE WHEN r.status IN ('RECEIVED', 'REWORK') THEN 0 WHEN r.status='SCRAPPED' THEN 2 ELSE 1 END, r.id DESC LIMIT ?""",
+                r -> new ReturnView(map(r), r.getString("shipment_number"), r.getLong("order_id"), r.getString("order_number"), r.getString("customer"),
+                        r.getLong("product_id"), r.getString("product_code"), r.getString("product_name"), r.getString("size"), r.getString("color"),
+                        r.getString("received_at"), r.getString("updated_at"), Sql.nullableLong(r, "release_id"), r.getLong("accepted"), r.getLong("rejected"),
+                        r.getLong("replaced"), r.getLong("replaced_delivered"), Sql.nullableLong(r, "open_dispatch_id"), r.getString("open_dispatch_number"),
+                        r.getString("receiver"), r.getString("address")), limit);
+    }
+
+    /** Posted shipment lines with pieces that have not been returned yet, newest shipments first. */
+    public List<ReturnableItem> returnable(Connection c, int limit) throws SQLException {
+        return Sql.list(c, """
+                SELECT * FROM (
+                    SELECT i.id, s.shipment_number, o.order_number, cu.name AS customer, pr.id AS product_id, pr.code AS product_code, pr.name AS product_name,
+                           v.size, v.color, i.quantity, coalesce((SELECT sum(r.quantity) FROM customer_returns r WHERE r.shipment_item_id=i.id), 0) AS returned,
+                           s.posted_at
+                    FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED'
+                    JOIN customer_orders o ON o.id=s.order_id JOIN customers cu ON cu.id=o.customer_id
+                    JOIN finished_stock f ON f.id=i.finished_stock_id JOIN product_variants v ON v.id=f.variant_id JOIN products pr ON pr.id=v.product_id)
+                WHERE quantity > returned ORDER BY posted_at DESC, id LIMIT ?""",
+                r -> new ReturnableItem(r.getLong("id"), r.getString("shipment_number"), r.getString("order_number"), r.getString("customer"),
+                        r.getLong("product_id"), r.getString("product_code"), r.getString("product_name"), r.getString("size"), r.getString("color"),
+                        r.getLong("quantity"), r.getLong("returned"), r.getString("posted_at")), limit);
     }
 
     /** Moves the return to {@code status}; fails if another user changed it in the meantime. */

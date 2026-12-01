@@ -96,4 +96,12 @@ public final class CollectionService {
             return repository.listModels(c, limit, offset);
         });
     }
+
+    /** Models with their product card's size/colour range and open order demand. */
+    public List<com.regulon.collections.domain.ModelView> modelViews(Session s) {
+        return tx.inTransaction(c -> {
+            auth.require(c, s, Permission.READ_MASTER_DATA);
+            return repository.modelViews(c);
+        });
+    }
 }

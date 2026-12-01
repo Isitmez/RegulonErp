@@ -8,6 +8,10 @@ import com.regulon.returns.domain.ReplacementDispatch;
 import com.regulon.returns.domain.ReturnRecord;
 import com.regulon.returns.domain.ReturnRelease;
 import com.regulon.returns.domain.ReturnStatus;
+import com.regulon.returns.domain.ReturnView;
+import com.regulon.returns.domain.ReturnableItem;
+import com.regulon.numbering.DocumentType;
+import com.regulon.numbering.Numbering;
 import com.regulon.returns.persistence.ReturnRepository;
 import com.regulon.security.application.Authorization;
 import com.regulon.security.domain.Permission;
@@ -38,10 +42,16 @@ public final class ReturnService {
     // ------------------------------------------------------------------ returns
 
     public ReturnRecord create(Session s, String number, long shipmentItemId, long quantity, String reason) {
-        String normalized = code(number), explanation = required(reason, "Reason", 1000);
+        return receive(s, code(number), shipmentItemId, quantity, reason);
+    }
+
+    /** Receives returned pieces of a posted shipment line; a null or blank number takes the next RET-0001 style number. */
+    public ReturnRecord receive(Session s, String number, long shipmentItemId, long quantity, String reason) {
+        String typed = number == null || number.isBlank() ? null : code(number), explanation = required(reason, "Reason", 1000);
         id(shipmentItemId); quantity(quantity, false);
         return tx.inTransaction(c -> {
             long actor = auth.require(c, s, Permission.MANAGE_SHIPMENTS);
+            String normalized = typed != null ? typed : Numbering.next(c, DocumentType.RETURN, 0);
             repository.validateAvailable(c, shipmentItemId, quantity);
             var result = repository.insert(c, normalized, shipmentItemId, quantity, explanation);
             event(c, result, "RETURN_RECEIVED", "Quantity: " + quantity, actor);
@@ -122,10 +132,12 @@ public final class ReturnService {
     // ------------------------------------------------------------------ replacements
 
     public ReplacementDispatch dispatchReplacement(Session s, long releaseId, String number, long quantity, String receiver, String address) {
+        String typed = number == null || number.isBlank() ? null : code(number);
         id(releaseId); quantity(quantity, false);
-        String dispatchNumber = code(number), to = required(receiver, "Receiver", 200), where = required(address, "Address", 1000);
+        String to = required(receiver, "Receiver", 200), where = required(address, "Address", 1000);
         return tx.inTransaction(c -> {
             long actor = auth.require(c, s, Permission.MANAGE_SHIPMENTS);
+            String dispatchNumber = typed != null ? typed : Numbering.next(c, DocumentType.REPLACEMENT, 0);
             var release = repository.releaseById(c, releaseId).orElseThrow(() -> missing("Return release"));
             if (quantity > release.availableQuantity()) throw new RegulonException(ErrorCode.BUSINESS_RULE, "Replacement exceeds approved returned stock");
             var result = repository.dispatch(c, dispatchNumber, releaseId, quantity, to, where, actor);
@@ -146,6 +158,22 @@ public final class ReturnService {
             var row = repository.find(c, release.returnId()).orElseThrow(() -> missing("Return"));
             event(c, row, "REPLACEMENT_DELIVERED", "Dispatch: " + dispatch.number(), actor);
             return result;
+        });
+    }
+
+    /** Returns with their origin, quality release and replacement progress (latest 500). */
+    public List<ReturnView> views(Session s) {
+        return tx.inTransaction(c -> {
+            auth.require(c, s, Permission.READ_OPERATIONS);
+            return repository.views(c, 500);
+        });
+    }
+
+    /** Posted shipment lines that still have pieces the customer can return (latest 300). */
+    public List<ReturnableItem> returnable(Session s) {
+        return tx.inTransaction(c -> {
+            auth.require(c, s, Permission.READ_OPERATIONS);
+            return repository.returnable(c, 300);
         });
     }
 
