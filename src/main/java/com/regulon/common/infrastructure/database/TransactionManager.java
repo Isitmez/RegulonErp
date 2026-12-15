@@ -23,7 +23,12 @@ public final class TransactionManager {
         }
         active.set(true);
         try (Connection connection = connections.open()) {
-            connection.setAutoCommit(false); // SQLite BEGIN IMMEDIATE acquires the writer lock before reads.
+            connection.setAutoCommit(false);
+            // One workspace transaction at a time, like SQLite's BEGIN IMMEDIATE: a check-then-write (stock left in a
+            // lot, an order already invoiced) can never interleave with another window's write.
+            try (var lock = connection.createStatement()) {
+                lock.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()))");
+            }
             try {
                 T result = work.execute(connection);
                 connection.commit();
@@ -38,6 +43,10 @@ public final class TransactionManager {
                 throw failure;
             }
         } catch (SQLException e) {
+            String state = e.getSQLState();
+            if (state != null && (state.startsWith("08") || state.equals("28P01") || state.equals("3D000"))) {
+                throw new DatabaseException(e.getMessage(), e); // Already explains how to reach the server.
+            }
             throw new DatabaseException("Database transaction failed", e);
         } finally {
             active.remove();

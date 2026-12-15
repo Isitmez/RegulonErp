@@ -247,7 +247,7 @@ final class AdministrationScreens {
                     Arrays.fill(confirm, '\0');
                     if (!same) { Arrays.fill(password, '\0'); app.showNotice("The backup passwords do not match."); return; }
                     var chooser = new FileChooser(); chooser.setTitle("New REGULON backup");
-                    chooser.setInitialFileName("regulon-" + LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
+                    chooser.setInitialFileName("regulon-" + LocalDate.now() + "-" + System.currentTimeMillis() + com.regulon.maintenance.application.BackupService.EXTENSION);
                     var selected = chooser.showSaveDialog(app.window());
                     if (selected == null) { Arrays.fill(password, '\0'); return; }
                     var images = app.images();

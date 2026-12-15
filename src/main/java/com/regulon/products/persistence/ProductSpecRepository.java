@@ -40,7 +40,7 @@ public final class ProductSpecRepository {
 
     /** Rows ordered by point (first-appearance order), then insertion order. */
     public List<MeasurementRow> measurements(Connection c, long productId) throws SQLException {
-        return Sql.list(c, "SELECT point, size_label, value_mm, tolerance_mm FROM product_measurements WHERE product_id=? ORDER BY point_order, rowid",
+        return Sql.list(c, "SELECT point, size_label, value_mm, tolerance_mm FROM product_measurements WHERE product_id=? ORDER BY point_order, entry_order",
                 r -> new MeasurementRow(r.getString(1), r.getString(2), r.getInt(3), r.getInt(4)), productId);
     }
 

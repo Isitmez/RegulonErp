@@ -1,5 +1,6 @@
 package com.regulon.accounting;
 
+import com.regulon.support.TestDatabase;
 import com.regulon.accounting.domain.InvoiceKind;
 import com.regulon.accounting.domain.LedgerEntryType;
 import com.regulon.common.domain.ErrorCode;
@@ -123,7 +124,7 @@ class AccountingTest extends BackendTest {
         fails(ErrorCode.AUTHORIZATION, () -> backend.accounting().recordCollection(viewer, key(), sale.data().customer(), "R-3", 1_000, null));
         assertEquals(1, backend.accounting().customerAccounts(viewer).size(), "viewers can read balances");
         backend.accounting().issueSalesInvoice(admin, key(), "INV-0100", sale.order(), 2_000, null);
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var st = c.createStatement()) {
+        try (var c = TestDatabase.connect(config); var st = c.createStatement()) {
             assertTrue(assertThrows(java.sql.SQLException.class, () -> st.executeUpdate("UPDATE commercial_invoices SET vat_bp=0")).getMessage().contains("immutable"));
             assertTrue(assertThrows(java.sql.SQLException.class, () -> st.executeUpdate("DELETE FROM account_ledger_entries")).getMessage().contains("immutable"));
         }

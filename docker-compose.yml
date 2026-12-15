@@ -1,0 +1,23 @@
+# Regulon için yerel PostgreSQL sunucusu.
+# Başlatmak: docker compose up -d   ·   Durdurmak: docker compose down
+services:
+  postgres:
+    image: postgres:16
+    container_name: regulon-postgres
+    environment:
+      POSTGRES_DB: regulon
+      POSTGRES_USER: regulon
+      POSTGRES_PASSWORD: regulon
+    ports:
+      - "5433:5432"   # 5433 on this computer: a locally installed PostgreSQL often already uses 5432
+    volumes:
+      - regulon-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U regulon -d regulon"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  regulon-data:

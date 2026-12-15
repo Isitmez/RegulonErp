@@ -24,8 +24,8 @@ public final class MigrationRunner {
                 version INTEGER PRIMARY KEY CHECK(version > 0),
                 description TEXT NOT NULL CHECK(length(trim(description)) > 0),
                 checksum TEXT NOT NULL CHECK(length(checksum) = 64),
-                installed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-            ) STRICT
+                installed_at TEXT NOT NULL DEFAULT (to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+            )
             """;
 
     public MigrationRunner(TransactionManager transactions, List<Migration> migrations) {

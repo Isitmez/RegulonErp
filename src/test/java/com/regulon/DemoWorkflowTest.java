@@ -1,5 +1,7 @@
 package com.regulon;
 
+import com.regulon.support.TestDatabase;
+import com.regulon.common.infrastructure.database.Workspaces;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.DatabaseConfig;
@@ -23,7 +25,7 @@ class DemoWorkflowTest {
 
     @Test
     void demoProducesConsistentTotals() {
-        var config = new DatabaseConfig(folder.resolve("demo.db"), 5000);
+        var config = TestDatabase.fresh();
         var result = ErpDemo.run(config, "demo password 123".toCharArray());
 
         // 500 shirts × 1.5 m fabric; no stock existed when requirements were calculated.
@@ -77,7 +79,7 @@ class DemoWorkflowTest {
 
     @Test
     void demoSeedsTheShopFloor() {
-        var config = new DatabaseConfig(folder.resolve("shopfloor.db"), 5000);
+        var config = TestDatabase.fresh();
         ErpDemo.run(config, "demo password 123".toCharArray());
         var backend = Backend.initialize(config);
         var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
@@ -109,15 +111,15 @@ class DemoWorkflowTest {
 
     @Test
     void demoRefusesAnExistingDatabase() throws Exception {
-        var file = folder.resolve("existing.db");
-        Files.createFile(file);
-        var failure = assertThrows(RegulonException.class, () -> ErpDemo.run(new DatabaseConfig(file, 5000), "demo password 123".toCharArray()));
+        var existing = TestDatabase.fresh();
+        Workspaces.ensure(existing);
+        var failure = assertThrows(RegulonException.class, () -> ErpDemo.run(existing, "demo password 123".toCharArray()));
         assertEquals(ErrorCode.INVALID_INPUT, failure.code());
     }
 
     @Test
     void demoCreatesTextileCatalog() {
-        var config = new DatabaseConfig(folder.resolve("textile.db"), 5000);
+        var config = TestDatabase.fresh();
         var result = ErpDemo.run(config, "demo password 123".toCharArray());
         var backend = Backend.initialize(config);
         var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());
@@ -137,7 +139,7 @@ class DemoWorkflowTest {
 
     @Test
     void demoCreatesCommercialData() {
-        var config = new DatabaseConfig(folder.resolve("commercial.db"), 5000);
+        var config = TestDatabase.fresh();
         ErpDemo.run(config, "demo password 123".toCharArray());
         var backend = Backend.initialize(config);
         var admin = backend.auth().authenticate(ErpDemo.ADMIN_USERNAME, "demo password 123".toCharArray());

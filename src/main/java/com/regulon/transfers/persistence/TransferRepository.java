@@ -39,7 +39,7 @@ public final class TransferRepository {
                 JOIN warehouses fw ON fw.id=l.warehouse_id JOIN warehouses tw ON tw.id=t.destination_warehouse_id
                 LEFT JOIN warehouse_owners o ON o.warehouse_id=l.warehouse_id LEFT JOIN customers cu ON cu.id=o.customer_id
                 JOIN users u ON u.id=t.created_by
-                ORDER BY CASE effective_status WHEN 'IN_TRANSIT' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, t.id DESC LIMIT ?""",
+                ORDER BY CASE CASE WHEN EXISTS (SELECT 1 FROM transfer_cancellations x WHERE x.transfer_id=t.id) THEN 'CANCELLED' ELSE t.status END WHEN 'IN_TRANSIT' THEN 0 WHEN 'DRAFT' THEN 1 ELSE 2 END, t.id DESC LIMIT ?""",
                 r -> new TransferView(map(r), r.getString("material_code"), r.getString("material_name"), MaterialUnit.valueOf(r.getString("unit")),
                         r.getString("lot_code"), r.getString("roll_code"), r.getString("from_warehouse"), r.getString("to_warehouse"),
                         r.getString("owner"), r.getString("username")), limit);
@@ -59,17 +59,17 @@ public final class TransferRepository {
     }
 
     public void dispatch(Connection c, long id, long actor) throws SQLException {
-        if (Sql.update(c, "UPDATE warehouse_transfers SET status='IN_TRANSIT', dispatched_by=?, dispatched_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='DRAFT'",
+        if (Sql.update(c, "UPDATE warehouse_transfers SET status='IN_TRANSIT', dispatched_by=?, dispatched_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE id=? AND status='DRAFT'",
                 actor, id) != 1) throw new SQLException("Transfer dispatch state changed");
     }
 
     public void receive(Connection c, long id, long actor, long lot) throws SQLException {
-        if (Sql.update(c, "UPDATE warehouse_transfers SET status='RECEIVED', received_by=?, received_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), destination_lot_id=? WHERE id=? AND status='IN_TRANSIT'",
+        if (Sql.update(c, "UPDATE warehouse_transfers SET status='RECEIVED', received_by=?, received_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), destination_lot_id=? WHERE id=? AND status='IN_TRANSIT'",
                 actor, lot, id) != 1) throw new SQLException("Transfer receipt state changed");
     }
 
     public void cancel(Connection c, long id, String reason, long actor) throws SQLException {
-        Sql.insert(c, "INSERT INTO transfer_cancellations(transfer_id, reason, cancelled_by) VALUES (?, ?, ?)", id, reason, actor);
+        Sql.update(c, "INSERT INTO transfer_cancellations(transfer_id, reason, cancelled_by) VALUES (?, ?, ?)", id, reason, actor);
     }
 
     private static WarehouseTransfer map(ResultSet r) throws SQLException {

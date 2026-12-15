@@ -50,7 +50,7 @@ public final class DefectRepository {
         for (var entry : defects.entrySet())
             Sql.update(c, """
                     INSERT INTO inspection_defects(inspection_id, defect_type_id, quantity) VALUES (?, ?, ?)
-                    ON CONFLICT(inspection_id, defect_type_id) DO UPDATE SET quantity=quantity+excluded.quantity""",
+                    ON CONFLICT(inspection_id, defect_type_id) DO UPDATE SET quantity=inspection_defects.quantity+excluded.quantity""",
                     inspectionId, entry.getKey(), entry.getValue());
     }
 
@@ -68,7 +68,7 @@ public final class DefectRepository {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(inspection_id) DO UPDATE SET sample_size=excluded.sample_size, major_aql=excluded.major_aql, minor_aql=excluded.minor_aql,
                     critical_found=excluded.critical_found, major_found=excluded.major_found, minor_found=excluded.minor_found, verdict=excluded.verdict,
-                    audited_by=excluded.audited_by, audited_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')""",
+                    audited_by=excluded.audited_by, audited_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')""",
                 inspectionId, sample, major.label(), minor.label(), critical, majorFound, minorFound, verdict, actor);
     }
 
@@ -89,7 +89,9 @@ public final class DefectRepository {
                        s.completed_qty - coalesce((SELECT sum(q.inspected_qty) FROM quality_inspections q WHERE q.sewing_record_id=s.id), 0) AS pieces
                 FROM sewing_records s JOIN production_orders p ON p.id=s.production_order_id JOIN order_lines l ON l.id=p.order_line_id
                 JOIN product_variants v ON v.id=l.variant_id JOIN products pr ON pr.id=v.product_id
-                WHERE p.status='QUALITY_CONTROL' AND pieces>0 ORDER BY p.planned_end, s.id LIMIT 500""",
+                WHERE p.status='QUALITY_CONTROL'
+                  AND s.completed_qty - coalesce((SELECT sum(q.inspected_qty) FROM quality_inspections q WHERE q.sewing_record_id=s.id), 0) > 0
+                ORDER BY p.planned_end, s.id LIMIT 500""",
                 r -> new QualityWork.ToInspect(r.getLong(1), r.getString(2), r.getLong(3), r.getString(4), r.getLong(5), r.getString(6), r.getString(7),
                         r.getString(8), r.getString(9), r.getString(10), r.getLong("pieces")));
     }
@@ -115,7 +117,7 @@ public final class DefectRepository {
 
     public long[] auditVerdicts(Connection c, LocalDate from, LocalDate to) throws SQLException {
         return Sql.one(c, """
-                SELECT coalesce(sum(a.verdict='PASS'),0), coalesce(sum(a.verdict='FAIL'),0) FROM inspection_audits a
+                SELECT count(*) FILTER (WHERE a.verdict='PASS'), count(*) FILTER (WHERE a.verdict='FAIL') FROM inspection_audits a
                 JOIN quality_inspections q ON q.id=a.inspection_id WHERE substr(q.created_at,1,10) BETWEEN ? AND ?""",
                 r -> new long[]{r.getLong(1), r.getLong(2)}, from, to).orElseThrow();
     }

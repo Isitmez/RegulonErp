@@ -47,7 +47,7 @@ public final class ShipmentRepository {
     }
 
     public void post(Connection c, long shipmentId, String operationKey) throws SQLException {
-        if (Sql.update(c, "UPDATE shipments SET status='POSTED', operation_key=?, posted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", operationKey, shipmentId) != 1)
+        if (Sql.update(c, "UPDATE shipments SET status='POSTED', operation_key=?, posted_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE id=?", operationKey, shipmentId) != 1)
             throw missing("Shipment");
     }
 
@@ -125,6 +125,7 @@ public final class ShipmentRepository {
 
     public List<com.regulon.shipment.domain.ShippingOverview.ReadyOrder> readyOrders(Connection c) throws SQLException {
         return Sql.list(c, """
+                SELECT * FROM (
                 SELECT o.id, o.order_number, o.customer_id, cu.name, sc.due_date,
                        (SELECT sum(l.quantity) FROM order_lines l WHERE l.order_id=o.id) AS ordered,
                        coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED' WHERE s.order_id=o.id), 0) AS shipped,
@@ -132,7 +133,8 @@ public final class ShipmentRepository {
                             JOIN order_lines l ON l.id=p.order_line_id WHERE l.order_id=o.id), 0)
                      - coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='DRAFT' WHERE s.order_id=o.id), 0) AS unassigned
                 FROM customer_orders o JOIN customers cu ON cu.id=o.customer_id LEFT JOIN order_schedule sc ON sc.order_id=o.id
-                WHERE o.status IN ('CONFIRMED','IN_PRODUCTION','PARTIALLY_FULFILLED') AND unassigned>0 ORDER BY sc.due_date IS NULL, sc.due_date, o.id""",
+                WHERE o.status IN ('CONFIRMED','IN_PRODUCTION','PARTIALLY_FULFILLED')
+                ) ready WHERE unassigned>0 ORDER BY due_date IS NULL, due_date, id""",
                 r -> new com.regulon.shipment.domain.ShippingOverview.ReadyOrder(r.getLong(1), r.getString(2), r.getLong(3), r.getString(4),
                         r.getString(5) == null ? null : java.time.LocalDate.parse(r.getString(5)), r.getLong("ordered"), r.getLong("shipped"), r.getLong("unassigned")));
     }

@@ -58,14 +58,14 @@ public final class SubcontractRepository {
                     SELECT sr.id, sr.sewing_number, p.id AS production_id, p.production_number, o.order_number, cu.name AS customer,
                            pr.id AS product_id, pr.code AS product_code, pr.name AS product_name, v.size, v.color, p.planned_start, p.planned_end,
                            sr.received_qty - sr.completed_qty - sr.rejected_qty AS pending,
-                           min(sr.received_qty - sr.completed_qty - sr.rejected_qty
+                           LEAST(sr.received_qty - sr.completed_qty - sr.rejected_qty
                                  - coalesce((SELECT sum(j.quantity - j.accepted_quantity - j.rejected_quantity) FROM subcontract_jobs j
                                              JOIN subcontract_sewing_links k ON k.job_id=j.id WHERE k.sewing_record_id=sr.id AND j.status IN ('DRAFT', 'SENT')), 0),
                                p.quantity - coalesce((SELECT sum(j.quantity) FROM subcontract_jobs j WHERE j.production_order_id=p.id), 0)) AS available
                     FROM sewing_records sr JOIN production_orders p ON p.id=sr.production_order_id JOIN order_lines l ON l.id=p.order_line_id
                     JOIN customer_orders o ON o.id=l.order_id JOIN customers cu ON cu.id=o.customer_id
                     JOIN product_variants v ON v.id=l.variant_id JOIN products pr ON pr.id=v.product_id
-                    WHERE sr.status='IN_PROGRESS' AND p.status IN ('CUTTING', 'SEWING'))
+                    WHERE sr.status='IN_PROGRESS' AND p.status IN ('CUTTING', 'SEWING')) candidates
                 WHERE available > 0 ORDER BY planned_end, sewing_number""",
                 r -> new SubcontractCandidate(r.getLong("id"), r.getString("sewing_number"), r.getLong("production_id"), r.getString("production_number"),
                         r.getString("order_number"), r.getString("customer"), r.getLong("product_id"), r.getString("product_code"), r.getString("product_name"),
@@ -74,7 +74,7 @@ public final class SubcontractRepository {
     }
 
     public void send(Connection c, long id, long actor) throws SQLException {
-        if (Sql.update(c, "UPDATE subcontract_jobs SET status='SENT', sent_by=?, sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='DRAFT'", actor, id) != 1)
+        if (Sql.update(c, "UPDATE subcontract_jobs SET status='SENT', sent_by=?, sent_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE id=? AND status='DRAFT'", actor, id) != 1)
             throw new SQLException("Subcontract send state changed");
     }
 

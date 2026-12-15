@@ -16,7 +16,7 @@ public final class AndonRepository {
      */
     public List<LineAndon.Hour> hours(Connection c, long line, LocalDate day) throws SQLException {
         return Sql.list(c, """
-                SELECT CAST(strftime('%H', sp.occurred_at, 'localtime') AS INTEGER) AS hour, sum(sp.completed_qty), sum(sp.rejected_qty)
+                SELECT CAST(EXTRACT(HOUR FROM CAST(sp.occurred_at AS timestamptz)) AS INTEGER) AS hour, sum(sp.completed_qty), sum(sp.rejected_qty)
                 FROM sewing_output_days d JOIN sewing_progress sp ON sp.id=d.progress_id
                 WHERE d.work_date=? AND d.line_id=?
                 GROUP BY hour ORDER BY hour""",
