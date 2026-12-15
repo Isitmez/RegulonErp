@@ -1,545 +1,177 @@
 package com.regulon.accounting.persistence;
 
-import com.regulon.accounting.domain.*;
-import com.regulon.costing.domain.MinorMoney;
+import com.regulon.accounting.domain.Invoice;
+import com.regulon.accounting.domain.InvoiceKind;
+import com.regulon.accounting.domain.LedgerEntry;
+import com.regulon.accounting.domain.LedgerEntryType;
+import com.regulon.accounting.domain.PartyAccount;
+import com.regulon.common.infrastructure.database.Sql;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
-import java.util.*;
-import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.*;
+import java.util.List;
+import java.util.Optional;
 
+/** SQL mapping only; the application owns the supplied transaction. */
 public final class AccountingRepository {
 
-    public record OrderLineInfo(long lineId, long orderId, String orderNumber, String orderStatus, long quantity) { }
+    // ------------------------------------------------------------------ orders to invoice
 
-    public record PurchaseLineInfo(long lineId, long purchaseOrderId, String orderNumber, String orderStatus, long materialId, long quantity) { }
+    public record OrderHead(long id, String number, String status, long partyId, String partyName) { }
 
-    public record OrderHeader(long id, String orderNumber, long customerId, String customerName, String status) { }
-
-    public record PurchaseHeader(long id, String orderNumber, long supplierId, String supplierName, String status) { }
-
-    public Optional<OrderLineInfo> findOrderLine(Connection c, long orderLineId) throws SQLException {
-        String sql = """
-                SELECT l.id, l.order_id, o.order_number, o.status, l.quantity
-                FROM order_lines l
-                JOIN customer_orders o ON o.id = l.order_id
-                WHERE l.id = ?
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, orderLineId);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return Optional.of(new OrderLineInfo(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getLong(5)));
-            }
-        }
+    public Optional<OrderHead> customerOrder(Connection c, long orderId) throws SQLException {
+        return Sql.one(c, "SELECT o.id, o.order_number, o.status, o.customer_id, cu.name FROM customer_orders o JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?",
+                r -> new OrderHead(r.getLong(1), r.getString(2), r.getString(3), r.getLong(4), r.getString(5)), orderId);
     }
 
-    public Optional<PurchaseLineInfo> findPurchaseLine(Connection c, long purchaseLineId) throws SQLException {
-        String sql = """
-                SELECT l.id, l.purchase_order_id, po.order_number, po.status, l.material_id, l.quantity
-                FROM purchase_order_lines l
-                JOIN purchase_orders po ON po.id = l.purchase_order_id
-                WHERE l.id = ?
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, purchaseLineId);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return Optional.of(new PurchaseLineInfo(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getLong(5), r.getLong(6)));
-            }
-        }
+    public Optional<OrderHead> purchaseOrder(Connection c, long orderId) throws SQLException {
+        return Sql.one(c, "SELECT o.id, o.order_number, o.status, o.supplier_id, s.name FROM purchase_orders o JOIN suppliers s ON s.id=o.supplier_id WHERE o.id=?",
+                r -> new OrderHead(r.getLong(1), r.getString(2), r.getString(3), r.getLong(4), r.getString(5)), orderId);
     }
 
-    public Optional<OrderHeader> findOrderHeader(Connection c, long orderId) throws SQLException {
-        String sql = """
-                SELECT o.id, o.order_number, o.customer_id, cu.name, o.status
-                FROM customer_orders o
-                JOIN customers cu ON cu.id = o.customer_id
-                WHERE o.id = ?
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, orderId);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return Optional.of(new OrderHeader(r.getLong(1), r.getString(2), r.getLong(3), r.getString(4), r.getString(5)));
-            }
-        }
+    /** An order line with its price; {@code currency}/{@code unitPriceMinor} are null when unpriced, {@code rateMicros} until locked. */
+    public record PricedLine(String item, long quantity, String currency, Long unitPriceMinor, Long rateMicros) { }
+
+    public List<PricedLine> salesLines(Connection c, long orderId) throws SQLException {
+        return Sql.list(c, """
+                SELECT v.sku, l.quantity, p.currency, p.unit_price_minor, p.rate_micros
+                FROM order_lines l JOIN product_variants v ON v.id=l.variant_id LEFT JOIN order_line_prices p ON p.order_line_id=l.id
+                WHERE l.order_id=? ORDER BY l.id""",
+                r -> new PricedLine(r.getString(1), r.getLong(2), r.getString(3), Sql.nullableLong(r, "unit_price_minor"), Sql.nullableLong(r, "rate_micros")), orderId);
     }
 
-    public Optional<PurchaseHeader> findPurchaseHeader(Connection c, long purchaseOrderId) throws SQLException {
-        String sql = """
-                SELECT po.id, po.order_number, po.supplier_id, sp.name, po.status
-                FROM purchase_orders po
-                JOIN suppliers sp ON sp.id = po.supplier_id
-                WHERE po.id = ?
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, purchaseOrderId);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return Optional.of(new PurchaseHeader(r.getLong(1), r.getString(2), r.getLong(3), r.getString(4), r.getString(5)));
-            }
-        }
+    /** Purchase lines share the order's currency and its rate, locked when the order was placed. */
+    public List<PricedLine> purchaseLines(Connection c, long orderId) throws SQLException {
+        return Sql.list(c, """
+                SELECT m.code || ' · ' || m.name, l.quantity, t.currency, p.unit_price_minor, t.rate_micros
+                FROM purchase_order_lines l JOIN materials m ON m.id=l.material_id
+                LEFT JOIN purchase_line_prices p ON p.purchase_order_line_id=l.id
+                LEFT JOIN purchase_order_terms t ON t.purchase_order_id=l.purchase_order_id
+                WHERE l.purchase_order_id=? ORDER BY l.id""",
+                r -> new PricedLine(r.getString(1), r.getLong(2), r.getString(3) == null ? "TRY" : r.getString(3),
+                        Sql.nullableLong(r, "unit_price_minor"), r.getString(3) == null ? Long.valueOf(1_000_000L) : Sql.nullableLong(r, "rate_micros")), orderId);
     }
 
-    public int countOrderLines(Connection c, long orderId) throws SQLException {
-        try (var s = c.prepareStatement("SELECT COUNT(*) FROM order_lines WHERE order_id = ?")) {
-            s.setLong(1, orderId);
-            try (var r = s.executeQuery()) { return r.next() ? r.getInt(1) : 0; }
-        }
+    // ------------------------------------------------------------------ invoices
+
+    public boolean operationExists(Connection c, String key) throws SQLException {
+        return Sql.exists(c, "SELECT 1 FROM commercial_invoices WHERE operation_key=? UNION ALL SELECT 1 FROM account_ledger_entries WHERE operation_key=?", key, key);
     }
 
-    public int countPurchaseLines(Connection c, long purchaseOrderId) throws SQLException {
-        try (var s = c.prepareStatement("SELECT COUNT(*) FROM purchase_order_lines WHERE purchase_order_id = ?")) {
-            s.setLong(1, purchaseOrderId);
-            try (var r = s.executeQuery()) { return r.next() ? r.getInt(1) : 0; }
-        }
+    public boolean salesNumberExists(Connection c, String number) throws SQLException {
+        return Sql.exists(c, "SELECT 1 FROM commercial_invoices WHERE kind='SALES' AND invoice_number=?", number);
     }
 
-    public void upsertOrderLinePricing(Connection c, LinePricing p, long actor) throws SQLException {
-        String sql = """
-                INSERT INTO order_line_pricing(
-                    order_line_id, unit_price_minor, discount_bp, vat_bp,
-                    gross_minor, discount_minor, net_minor, vat_minor, total_minor, currency, updated_by, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-                ON CONFLICT(order_line_id) DO UPDATE SET
-                    unit_price_minor = excluded.unit_price_minor,
-                    discount_bp = excluded.discount_bp,
-                    vat_bp = excluded.vat_bp,
-                    gross_minor = excluded.gross_minor,
-                    discount_minor = excluded.discount_minor,
-                    net_minor = excluded.net_minor,
-                    vat_minor = excluded.vat_minor,
-                    total_minor = excluded.total_minor,
-                    updated_by = excluded.updated_by,
-                    updated_at = excluded.updated_at
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, p.lineId());
-            s.setLong(2, p.unitPriceMinor());
-            s.setInt(3, p.discountBp());
-            s.setInt(4, p.vatBp());
-            s.setLong(5, p.grossMinor());
-            s.setLong(6, p.discountMinor());
-            s.setLong(7, p.netMinor());
-            s.setLong(8, p.vatMinor());
-            s.setLong(9, p.totalMinor());
-            s.setString(10, p.currency());
-            s.setLong(11, actor);
-            s.executeUpdate();
-        } catch (SQLException e) {
-            throw translate(e);
-        }
+    public boolean supplierNumberExists(Connection c, long supplier, String number) throws SQLException {
+        return Sql.exists(c, "SELECT 1 FROM commercial_invoices WHERE kind='PURCHASE' AND supplier_id=? AND invoice_number=?", supplier, number);
     }
 
-    public void upsertPurchaseLinePricing(Connection c, LinePricing p, long actor) throws SQLException {
-        String sql = """
-                INSERT INTO purchase_line_pricing(
-                    purchase_order_line_id, unit_price_minor, discount_bp, vat_bp,
-                    gross_minor, discount_minor, net_minor, vat_minor, total_minor, currency, updated_by, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-                ON CONFLICT(purchase_order_line_id) DO UPDATE SET
-                    unit_price_minor = excluded.unit_price_minor,
-                    discount_bp = excluded.discount_bp,
-                    vat_bp = excluded.vat_bp,
-                    gross_minor = excluded.gross_minor,
-                    discount_minor = excluded.discount_minor,
-                    net_minor = excluded.net_minor,
-                    vat_minor = excluded.vat_minor,
-                    total_minor = excluded.total_minor,
-                    updated_by = excluded.updated_by,
-                    updated_at = excluded.updated_at
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, p.lineId());
-            s.setLong(2, p.unitPriceMinor());
-            s.setInt(3, p.discountBp());
-            s.setInt(4, p.vatBp());
-            s.setLong(5, p.grossMinor());
-            s.setLong(6, p.discountMinor());
-            s.setLong(7, p.netMinor());
-            s.setLong(8, p.vatMinor());
-            s.setLong(9, p.totalMinor());
-            s.setString(10, p.currency());
-            s.setLong(11, actor);
-            s.executeUpdate();
-        } catch (SQLException e) {
-            throw translate(e);
-        }
+    public long insertInvoice(Connection c, String number, InvoiceKind kind, long party, long order, long net, int vatBp, long vat, long total,
+                              String documentCurrency, Long documentNet, String notes, String key, long actor) throws SQLException {
+        boolean sales = kind == InvoiceKind.SALES;
+        return Sql.insert(c, """
+                INSERT INTO commercial_invoices(invoice_number, kind, customer_id, supplier_id, customer_order_id, purchase_order_id, net_minor, vat_bp,
+                                                vat_minor, total_minor, document_currency, document_net_minor, notes, operation_key, issued_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                number, kind.name(), sales ? party : null, sales ? null : party, sales ? order : null, sales ? null : order, net, vatBp, vat, total,
+                documentCurrency, documentNet, notes, key, actor);
     }
 
-    public Map<Long, LinePricing> orderLinePricings(Connection c, long orderId) throws SQLException {
-        String sql = """
-                SELECT l.id, l.quantity, p.unit_price_minor, p.discount_bp, p.vat_bp
-                FROM order_line_pricing p
-                JOIN order_lines l ON l.id = p.order_line_id
-                WHERE l.order_id = ?
-                ORDER BY l.id
-                """;
-        Map<Long, LinePricing> result = new LinkedHashMap<>();
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, orderId);
-            try (var r = s.executeQuery()) {
-                while (r.next()) {
-                    long lineId = r.getLong(1);
-                    long qty = r.getLong(2);
-                    long unitPrice = r.getLong(3);
-                    int discountBp = r.getInt(4);
-                    int vatBp = r.getInt(5);
-                    result.put(lineId, PricingMath.forWholeUnits(lineId, qty, unitPrice, discountBp, vatBp));
-                }
-            }
-        }
-        return Map.copyOf(result);
+    private static final String INVOICE_SELECT = """
+            SELECT i.*, coalesce(cu.name, s.name) AS party_name, coalesce(o.order_number, po.order_number) AS order_number, u.username
+            FROM commercial_invoices i LEFT JOIN customers cu ON cu.id=i.customer_id LEFT JOIN suppliers s ON s.id=i.supplier_id
+            LEFT JOIN customer_orders o ON o.id=i.customer_order_id LEFT JOIN purchase_orders po ON po.id=i.purchase_order_id
+            JOIN users u ON u.id=i.issued_by
+            """;
+
+    public Optional<Invoice> invoice(Connection c, long id) throws SQLException {
+        return Sql.one(c, INVOICE_SELECT + "WHERE i.id=?", AccountingRepository::invoice, id);
     }
 
-    public Map<Long, LinePricing> purchaseLinePricings(Connection c, long purchaseOrderId) throws SQLException {
-        String sql = """
-                SELECT l.id, l.quantity, p.unit_price_minor, p.discount_bp, p.vat_bp
-                FROM purchase_line_pricing p
-                JOIN purchase_order_lines l ON l.id = p.purchase_order_line_id
-                WHERE l.purchase_order_id = ?
-                ORDER BY l.id
-                """;
-        Map<Long, LinePricing> result = new LinkedHashMap<>();
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, purchaseOrderId);
-            try (var r = s.executeQuery()) {
-                while (r.next()) {
-                    long lineId = r.getLong(1);
-                    long qty = r.getLong(2);
-                    long unitPrice = r.getLong(3);
-                    int discountBp = r.getInt(4);
-                    int vatBp = r.getInt(5);
-                    result.put(lineId, PricingMath.forScaledMaterialUnits(lineId, qty, unitPrice, discountBp, vatBp));
-                }
-            }
-        }
-        return Map.copyOf(result);
+    public Optional<Invoice> invoiceForCustomerOrder(Connection c, long orderId) throws SQLException {
+        return Sql.one(c, INVOICE_SELECT + "WHERE i.customer_order_id=?", AccountingRepository::invoice, orderId);
     }
 
-    public Map<Long, Long> latestMaterialPurchasePrices(Connection c) throws SQLException {
-        String sql = """
-                SELECT l.material_id, p.unit_price_minor
-                FROM purchase_line_pricing p
-                JOIN purchase_order_lines l ON l.id = p.purchase_order_line_id
-                JOIN purchase_orders po ON po.id = l.purchase_order_id
-                WHERE po.status <> 'CANCELLED'
-                ORDER BY p.updated_at ASC, l.id ASC
-                """;
-        Map<Long, Long> latest = new TreeMap<>();
-        try (var s = c.prepareStatement(sql); var r = s.executeQuery()) {
-            while (r.next()) {
-                latest.put(r.getLong(1), r.getLong(2));
-            }
-        }
-        return Map.copyOf(latest);
+    public Optional<Invoice> invoiceForPurchaseOrder(Connection c, long orderId) throws SQLException {
+        return Sql.one(c, INVOICE_SELECT + "WHERE i.purchase_order_id=?", AccountingRepository::invoice, orderId);
     }
 
-    public boolean invoiceOperationKeyExists(Connection c, String operationKey) throws SQLException {
-        try (var s = c.prepareStatement("SELECT 1 FROM commercial_invoices WHERE operation_key = ?")) {
-            s.setString(1, operationKey);
-            try (var r = s.executeQuery()) { return r.next(); }
-        }
+    /** Newest first; {@code kind} null lists both kinds. */
+    public List<Invoice> invoices(Connection c, InvoiceKind kind, int limit) throws SQLException {
+        return Sql.list(c, INVOICE_SELECT + "WHERE (? IS NULL OR i.kind=?) ORDER BY i.id DESC LIMIT ?", AccountingRepository::invoice,
+                kind == null ? null : kind.name(), kind == null ? null : kind.name(), limit);
     }
 
-    public boolean ledgerOperationKeyExists(Connection c, String operationKey) throws SQLException {
-        try (var s = c.prepareStatement("SELECT 1 FROM account_ledger_entries WHERE operation_key = ?")) {
-            s.setString(1, operationKey);
-            try (var r = s.executeQuery()) { return r.next(); }
-        }
+    private static Invoice invoice(ResultSet r) throws SQLException {
+        var kind = InvoiceKind.valueOf(r.getString("kind"));
+        boolean sales = kind == InvoiceKind.SALES;
+        return new Invoice(r.getLong("id"), r.getString("invoice_number"), kind, r.getLong(sales ? "customer_id" : "supplier_id"), r.getString("party_name"),
+                r.getLong(sales ? "customer_order_id" : "purchase_order_id"), r.getString("order_number"), r.getLong("net_minor"), r.getInt("vat_bp"),
+                r.getLong("vat_minor"), r.getLong("total_minor"), r.getString("document_currency"), Sql.nullableLong(r, "document_net_minor"),
+                r.getString("notes"), r.getString("username"), r.getString("issued_at"));
     }
 
-    public Optional<CommercialInvoice> findInvoiceByCustomerOrder(Connection c, long customerOrderId) throws SQLException {
-        try (var s = c.prepareStatement("SELECT id FROM commercial_invoices WHERE customer_order_id = ?")) {
-            s.setLong(1, customerOrderId);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return findInvoice(c, r.getLong(1));
-            }
-        }
+    // ------------------------------------------------------------------ ledger
+
+    public long insertEntry(Connection c, String key, LedgerEntryType type, long party, Long invoice, String reference, long debit, long credit,
+                            String description, long actor) throws SQLException {
+        boolean customer = type == LedgerEntryType.SALES_INVOICE || type == LedgerEntryType.COLLECTION;
+        return Sql.insert(c, """
+                INSERT INTO account_ledger_entries(operation_key, customer_id, supplier_id, entry_type, invoice_id, reference_number, debit_minor,
+                                                   credit_minor, description, actor_user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                key, customer ? party : null, customer ? null : party, type.name(), invoice, reference, debit, credit, description, actor);
     }
 
-    public Optional<CommercialInvoice> findInvoiceByPurchaseOrder(Connection c, long purchaseOrderId) throws SQLException {
-        try (var s = c.prepareStatement("SELECT id FROM commercial_invoices WHERE purchase_order_id = ?")) {
-            s.setLong(1, purchaseOrderId);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return findInvoice(c, r.getLong(1));
-            }
-        }
+    private static final String ENTRY_SELECT = """
+            SELECT e.*, coalesce(cu.name, s.name) AS party_name, u.username
+            FROM account_ledger_entries e LEFT JOIN customers cu ON cu.id=e.customer_id LEFT JOIN suppliers s ON s.id=e.supplier_id
+            JOIN users u ON u.id=e.actor_user_id
+            """;
+
+    public Optional<LedgerEntry> entry(Connection c, long id) throws SQLException {
+        return Sql.one(c, ENTRY_SELECT + "WHERE e.id=?", AccountingRepository::entry, id);
     }
 
-    public long insertInvoice(Connection c, String invoiceNumber, String kind, String partyType, long partyId,
-                              Long customerOrderId, Long purchaseOrderId, long grossMinor, long discountMinor,
-                              long netMinor, long vatMinor, long totalMinor, String notes, String operationKey,
-                              long actor) throws SQLException {
-        String sql = """
-                INSERT INTO commercial_invoices(
-                    invoice_number, kind, party_type, party_id, customer_order_id, purchase_order_id,
-                    gross_minor, discount_minor, net_minor, vat_minor, total_minor, currency, notes, operation_key, issued_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'TRY', ?, ?, ?)
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setString(1, invoiceNumber);
-            s.setString(2, kind);
-            s.setString(3, partyType);
-            s.setLong(4, partyId);
-            if (customerOrderId == null) s.setNull(5, Types.BIGINT); else s.setLong(5, customerOrderId);
-            if (purchaseOrderId == null) s.setNull(6, Types.BIGINT); else s.setLong(6, purchaseOrderId);
-            s.setLong(7, grossMinor);
-            s.setLong(8, discountMinor);
-            s.setLong(9, netMinor);
-            s.setLong(10, vatMinor);
-            s.setLong(11, totalMinor);
-            s.setString(12, notes);
-            s.setString(13, operationKey);
-            s.setLong(14, actor);
-            s.executeUpdate();
-            return lastId(c);
-        } catch (SQLException e) {
-            throw translate(e);
-        }
+    /** Oldest first so a running balance can be shown; {@code party} null lists every customer (or supplier). */
+    public List<LedgerEntry> customerEntries(Connection c, Long customer, int limit) throws SQLException {
+        return Sql.list(c, "SELECT * FROM (" + ENTRY_SELECT + "WHERE e.customer_id IS NOT NULL AND (? IS NULL OR e.customer_id=?) ORDER BY e.id DESC LIMIT ?) ORDER BY id",
+                AccountingRepository::entry, customer, customer, limit);
     }
 
-    public Optional<CommercialInvoice> findInvoice(Connection c, long id) throws SQLException {
-        String sql = """
-                SELECT i.id, i.invoice_number, i.kind, i.party_type, i.party_id,
-                       CASE WHEN i.party_type = 'CUSTOMER'
-                            THEN (SELECT name FROM customers WHERE id = i.party_id)
-                            ELSE (SELECT name FROM suppliers WHERE id = i.party_id)
-                       END AS party_name,
-                       i.customer_order_id, i.purchase_order_id,
-                       CASE WHEN i.customer_order_id IS NOT NULL
-                            THEN (SELECT order_number FROM customer_orders WHERE id = i.customer_order_id)
-                            ELSE (SELECT order_number FROM purchase_orders WHERE id = i.purchase_order_id)
-                       END AS source_order_number,
-                       i.gross_minor, i.discount_minor, i.net_minor, i.vat_minor, i.total_minor,
-                       i.currency, i.notes, i.issued_by, i.issued_at
-                FROM commercial_invoices i
-                WHERE i.id = ?
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, id);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return Optional.of(mapInvoice(r));
-            }
-        }
+    public List<LedgerEntry> supplierEntries(Connection c, Long supplier, int limit) throws SQLException {
+        return Sql.list(c, "SELECT * FROM (" + ENTRY_SELECT + "WHERE e.supplier_id IS NOT NULL AND (? IS NULL OR e.supplier_id=?) ORDER BY e.id DESC LIMIT ?) ORDER BY id",
+                AccountingRepository::entry, supplier, supplier, limit);
     }
 
-    public List<CommercialInvoice> listInvoices(Connection c, int limit, int offset) throws SQLException {
-        String sql = """
-                SELECT i.id, i.invoice_number, i.kind, i.party_type, i.party_id,
-                       CASE WHEN i.party_type = 'CUSTOMER'
-                            THEN (SELECT name FROM customers WHERE id = i.party_id)
-                            ELSE (SELECT name FROM suppliers WHERE id = i.party_id)
-                       END AS party_name,
-                       i.customer_order_id, i.purchase_order_id,
-                       CASE WHEN i.customer_order_id IS NOT NULL
-                            THEN (SELECT order_number FROM customer_orders WHERE id = i.customer_order_id)
-                            ELSE (SELECT order_number FROM purchase_orders WHERE id = i.purchase_order_id)
-                       END AS source_order_number,
-                       i.gross_minor, i.discount_minor, i.net_minor, i.vat_minor, i.total_minor,
-                       i.currency, i.notes, i.issued_by, i.issued_at
-                FROM commercial_invoices i
-                ORDER BY i.id DESC
-                LIMIT ? OFFSET ?
-                """;
-        List<CommercialInvoice> out = new ArrayList<>();
-        try (var s = c.prepareStatement(sql)) {
-            s.setInt(1, limit);
-            s.setInt(2, offset);
-            try (var r = s.executeQuery()) {
-                while (r.next()) out.add(mapInvoice(r));
-            }
-        }
-        return List.copyOf(out);
+    private static LedgerEntry entry(ResultSet r) throws SQLException {
+        Long customer = Sql.nullableLong(r, "customer_id");
+        return new LedgerEntry(r.getLong("id"), LedgerEntryType.valueOf(r.getString("entry_type")), customer != null ? customer : r.getLong("supplier_id"),
+                r.getString("party_name"), Sql.nullableLong(r, "invoice_id"), r.getString("reference_number"), r.getLong("debit_minor"),
+                r.getLong("credit_minor"), r.getString("description"), r.getString("username"), r.getString("occurred_at"));
     }
 
-    private static CommercialInvoice mapInvoice(java.sql.ResultSet r) throws SQLException {
-        long coVal = r.getLong(7);
-        Long customerOrderId = r.wasNull() ? null : coVal;
-        long poVal = r.getLong(8);
-        Long purchaseOrderId = r.wasNull() ? null : poVal;
-        return new CommercialInvoice(
-                r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getLong(5),
-                Objects.toString(r.getString(6), "—"),
-                customerOrderId, purchaseOrderId,
-                Objects.toString(r.getString(9), "—"),
-                r.getLong(10), r.getLong(11), r.getLong(12), r.getLong(13), r.getLong(14),
-                r.getString(15), r.getString(16), r.getLong(17), r.getString(18));
+    // ------------------------------------------------------------------ accounts
+
+    public boolean customerExists(Connection c, long id) throws SQLException { return Sql.exists(c, "SELECT 1 FROM customers WHERE id=?", id); }
+
+    public boolean supplierExists(Connection c, long id) throws SQLException { return Sql.exists(c, "SELECT 1 FROM suppliers WHERE id=?", id); }
+
+    /** Every customer with ledger activity or an invoice: billed (debits), collected (credits), invoice count, last movement. */
+    public List<PartyAccount> customerAccounts(Connection c) throws SQLException {
+        return Sql.list(c, """
+                SELECT cu.id, cu.code, cu.name, coalesce(sum(e.debit_minor),0), coalesce(sum(e.credit_minor),0),
+                       (SELECT count(*) FROM commercial_invoices i WHERE i.customer_id=cu.id), max(e.occurred_at)
+                FROM customers cu JOIN account_ledger_entries e ON e.customer_id=cu.id GROUP BY cu.id ORDER BY cu.name""",
+                r -> new PartyAccount(r.getLong(1), r.getString(2), r.getString(3), r.getLong(4), r.getLong(5), r.getInt(6), r.getString(7)));
     }
 
-    public long insertLedgerEntry(Connection c, String operationKey, String partyType, long partyId,
-                                  String entryType, Long invoiceId, String referenceNumber,
-                                  long debitMinor, long creditMinor, String description, long actor) throws SQLException {
-        String sql = """
-                INSERT INTO account_ledger_entries(
-                    operation_key, party_type, party_id, entry_type, invoice_id,
-                    reference_number, debit_minor, credit_minor, currency, description, actor_user_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'TRY', ?, ?)
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setString(1, operationKey);
-            s.setString(2, partyType);
-            s.setLong(3, partyId);
-            s.setString(4, entryType);
-            if (invoiceId == null) s.setNull(5, Types.BIGINT); else s.setLong(5, invoiceId);
-            s.setString(6, referenceNumber);
-            s.setLong(7, debitMinor);
-            s.setLong(8, creditMinor);
-            s.setString(9, description);
-            s.setLong(10, actor);
-            s.executeUpdate();
-            return lastId(c);
-        } catch (SQLException e) {
-            throw translate(e);
-        }
-    }
-
-    public Optional<AccountLedgerEntry> findLedgerEntry(Connection c, long id) throws SQLException {
-        String sql = """
-                SELECT e.id, e.party_type, e.party_id,
-                       CASE WHEN e.party_type = 'CUSTOMER'
-                            THEN (SELECT name FROM customers WHERE id = e.party_id)
-                            ELSE (SELECT name FROM suppliers WHERE id = e.party_id)
-                       END AS party_name,
-                       e.entry_type, e.invoice_id, e.reference_number,
-                       e.debit_minor, e.credit_minor, e.currency, e.description, e.actor_user_id, e.occurred_at
-                FROM account_ledger_entries e
-                WHERE e.id = ?
-                """;
-        try (var s = c.prepareStatement(sql)) {
-            s.setLong(1, id);
-            try (var r = s.executeQuery()) {
-                if (!r.next()) return Optional.empty();
-                return Optional.of(mapLedgerEntry(r));
-            }
-        }
-    }
-
-    public List<AccountLedgerEntry> listLedgerEntries(Connection c, String partyType, Long partyId, int limit, int offset) throws SQLException {
-        StringBuilder sql = new StringBuilder("""
-                SELECT e.id, e.party_type, e.party_id,
-                       CASE WHEN e.party_type = 'CUSTOMER'
-                            THEN (SELECT name FROM customers WHERE id = e.party_id)
-                            ELSE (SELECT name FROM suppliers WHERE id = e.party_id)
-                       END AS party_name,
-                       e.entry_type, e.invoice_id, e.reference_number,
-                       e.debit_minor, e.credit_minor, e.currency, e.description, e.actor_user_id, e.occurred_at
-                FROM account_ledger_entries e
-                WHERE e.party_type = ?
-                """);
-        if (partyId != null) sql.append(" AND e.party_id = ?");
-        sql.append(" ORDER BY e.id DESC LIMIT ? OFFSET ?");
-        List<AccountLedgerEntry> out = new ArrayList<>();
-        try (var s = c.prepareStatement(sql.toString())) {
-            int idx = 1;
-            s.setString(idx++, partyType);
-            if (partyId != null) s.setLong(idx++, partyId);
-            s.setInt(idx++, limit);
-            s.setInt(idx, offset);
-            try (var r = s.executeQuery()) {
-                while (r.next()) out.add(mapLedgerEntry(r));
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    private static AccountLedgerEntry mapLedgerEntry(java.sql.ResultSet r) throws SQLException {
-        long invVal = r.getLong(6);
-        Long invoiceId = r.wasNull() ? null : invVal;
-        return new AccountLedgerEntry(
-                r.getLong(1), r.getString(2), r.getLong(3),
-                Objects.toString(r.getString(4), "—"),
-                r.getString(5), invoiceId, r.getString(7),
-                r.getLong(8), r.getLong(9), r.getString(10),
-                r.getString(11), r.getLong(12), r.getString(13));
-    }
-
-    public List<PartyAccountSummary> customerAccountSummaries(Connection c) throws SQLException {
-        String sql = """
-                SELECT cu.id, cu.code, cu.name,
-                       (SELECT COUNT(*) FROM commercial_invoices i WHERE i.party_type = 'CUSTOMER' AND i.party_id = cu.id) AS inv_count
-                FROM customers cu
-                ORDER BY cu.id
-                """;
-        List<PartyAccountSummary> out = new ArrayList<>();
-        try (var s = c.prepareStatement(sql); var r = s.executeQuery()) {
-            while (r.next()) {
-                long customerId = r.getLong(1);
-                String code = r.getString(2);
-                String name = r.getString(3);
-                int invCount = r.getInt(4);
-                long[] totals = sumPartyLedger(c, "CUSTOMER", customerId);
-                long balance = Math.subtractExact(totals[0], totals[1]); // Debit - Credit
-                out.add(new PartyAccountSummary("CUSTOMER", customerId, code, name, totals[0], totals[1], balance, invCount, MinorMoney.CURRENCY));
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    public List<PartyAccountSummary> supplierAccountSummaries(Connection c) throws SQLException {
-        String sql = """
-                SELECT sp.id, sp.code, sp.name,
-                       (SELECT COUNT(*) FROM commercial_invoices i WHERE i.party_type = 'SUPPLIER' AND i.party_id = sp.id) AS inv_count
-                FROM suppliers sp
-                ORDER BY sp.id
-                """;
-        List<PartyAccountSummary> out = new ArrayList<>();
-        try (var s = c.prepareStatement(sql); var r = s.executeQuery()) {
-            while (r.next()) {
-                long supplierId = r.getLong(1);
-                String code = r.getString(2);
-                String name = r.getString(3);
-                int invCount = r.getInt(4);
-                long[] totals = sumPartyLedger(c, "SUPPLIER", supplierId);
-                long balance = Math.subtractExact(totals[1], totals[0]); // Credit - Debit
-                out.add(new PartyAccountSummary("SUPPLIER", supplierId, code, name, totals[0], totals[1], balance, invCount, MinorMoney.CURRENCY));
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    private static long[] sumPartyLedger(Connection c, String partyType, long partyId) throws SQLException {
-        String sql = "SELECT debit_minor, credit_minor FROM account_ledger_entries WHERE party_type = ? AND party_id = ? ORDER BY id";
-        long debit = 0L;
-        long credit = 0L;
-        try (var s = c.prepareStatement(sql)) {
-            s.setString(1, partyType);
-            s.setLong(2, partyId);
-            try (var r = s.executeQuery()) {
-                while (r.next()) {
-                    debit = MinorMoney.add(debit, r.getLong(1));
-                    credit = MinorMoney.add(credit, r.getLong(2));
-                }
-            }
-        }
-        return new long[]{debit, credit};
-    }
-
-    public boolean customerExists(Connection c, long customerId) throws SQLException {
-        try (var s = c.prepareStatement("SELECT 1 FROM customers WHERE id = ?")) {
-            s.setLong(1, customerId);
-            try (var r = s.executeQuery()) { return r.next(); }
-        }
-    }
-
-    public boolean supplierExists(Connection c, long supplierId) throws SQLException {
-        try (var s = c.prepareStatement("SELECT 1 FROM suppliers WHERE id = ?")) {
-            s.setLong(1, supplierId);
-            try (var r = s.executeQuery()) { return r.next(); }
-        }
-    }
-
-    public void recordOrderAudit(Connection c, long customerOrderId, String event, String detail, long actor) throws SQLException {
-        try (var s = c.prepareStatement("INSERT INTO operational_audit(order_id,shipment_id,event,detail,actor_id) VALUES (?,NULL,?,?,?)")) {
-            s.setLong(1, customerOrderId);
-            s.setString(2, event);
-            s.setString(3, detail);
-            s.setLong(4, actor);
-            s.executeUpdate();
-        }
+    /** Every supplier with ledger activity: billed to us (credits), paid (debits), invoice count, last movement. */
+    public List<PartyAccount> supplierAccounts(Connection c) throws SQLException {
+        return Sql.list(c, """
+                SELECT s.id, s.code, s.name, coalesce(sum(e.credit_minor),0), coalesce(sum(e.debit_minor),0),
+                       (SELECT count(*) FROM commercial_invoices i WHERE i.supplier_id=s.id), max(e.occurred_at)
+                FROM suppliers s JOIN account_ledger_entries e ON e.supplier_id=s.id GROUP BY s.id ORDER BY s.name""",
+                r -> new PartyAccount(r.getLong(1), r.getString(2), r.getString(3), r.getLong(4), r.getLong(5), r.getInt(6), r.getString(7)));
     }
 }

@@ -5,342 +5,188 @@ import com.regulon.accounting.persistence.AccountingRepository;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.TransactionManager;
-import com.regulon.costing.application.CostingService;
-import com.regulon.costing.domain.MinorMoney;
+import com.regulon.numbering.DocumentType;
+import com.regulon.numbering.Numbering;
+import com.regulon.pricing.domain.Money;
 import com.regulon.security.application.Authorization;
 import com.regulon.security.domain.Permission;
 import com.regulon.security.domain.Session;
+import java.math.RoundingMode;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import static com.regulon.activity.persistence.ActivityRepository.record;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
+/**
+ * Invoices and current accounts (cari hesap). An invoice covers a whole order once, at the prices and exchange rate the
+ * order locked; it posts one ledger entry in the same transaction. Collections and payments settle a customer's or a
+ * supplier's account. Invoices and ledger entries never change; a wrong one is corrected by a new entry.
+ */
 public final class AccountingService {
     private final TransactionManager transactions;
     private final Authorization authorization;
-    private final AccountingRepository accounting;
-    private final CostingService costing;
+    private final AccountingRepository repository;
 
-    public AccountingService(TransactionManager transactions, Authorization authorization,
-                             AccountingRepository accounting, CostingService costing) {
+    public AccountingService(TransactionManager transactions, Authorization authorization, AccountingRepository repository) {
         this.transactions = Objects.requireNonNull(transactions);
         this.authorization = Objects.requireNonNull(authorization);
-        this.accounting = Objects.requireNonNull(accounting);
-        this.costing = Objects.requireNonNull(costing);
+        this.repository = Objects.requireNonNull(repository);
     }
 
-    public LinePricing setOrderLinePricing(Session session, long orderLineId, long unitPriceMinor, int discountBp, int vatBp) {
-        id(orderLineId);
-        MinorMoney.amount(unitPriceMinor);
-        PricingMath.basisPoints(discountBp, "Discount rate");
-        PricingMath.basisPoints(vatBp, "VAT rate");
-        return transactions.inTransaction(c -> {
-            long actor = authorization.require(c, session, Permission.MANAGE_ORDERS);
-            var line = accounting.findOrderLine(c, orderLineId).orElseThrow(() -> missing("Order line"));
-            if ("CANCELLED".equals(line.orderStatus())) {
-                throw rule("Cannot set pricing on a cancelled order");
-            }
-            if (accounting.findInvoiceByCustomerOrder(c, line.orderId()).isPresent()) {
-                throw rule("Cannot change pricing of an already invoiced customer order");
-            }
-            LinePricing pricing = PricingMath.forWholeUnits(orderLineId, line.quantity(), unitPriceMinor, discountBp, vatBp);
-            accounting.upsertOrderLinePricing(c, pricing, actor);
-            record(c, actor, "Accounting", "ORDER_LINE_PRICED", line.orderNumber(),
-                    "Line #" + orderLineId + "; unit " + unitPriceMinor + " minor TRY; discount " + discountBp + " bp; VAT " + vatBp + " bp; total " + pricing.totalMinor());
-            return pricing;
-        });
+    // ------------------------------------------------------------------ invoices
+
+    /** What an invoice for the order would contain, and why it cannot be issued yet (if so). */
+    public InvoicePreview preview(Session session, InvoiceKind kind, long orderId) {
+        Objects.requireNonNull(kind, "Invoice kind is required"); id(orderId);
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return preview(c, kind, orderId); });
     }
 
-    public Map<Long, LinePricing> orderLinePricings(Session session, long orderId) {
+    /**
+     * Issues the sales invoice of a confirmed (or later) customer order at {@code vatBp} (e.g. 2000 = 20 %). A blank
+     * number takes the next INV-0001 style number. Every line must be priced; the order cannot be cancelled afterwards.
+     */
+    public Invoice issueSalesInvoice(Session session, String operationKey, String invoiceNumber, long orderId, int vatBp, String notes) {
+        return issue(session, InvoiceKind.SALES, operationKey, invoiceNumber, orderId, vatBp, notes);
+    }
+
+    /** Records the supplier's invoice for a placed purchase order under the supplier's own invoice number. */
+    public Invoice recordPurchaseInvoice(Session session, String operationKey, String supplierInvoiceNumber, long purchaseOrderId, int vatBp, String notes) {
+        if (supplierInvoiceNumber == null || supplierInvoiceNumber.isBlank()) invalid("Enter the supplier's invoice number");
+        return issue(session, InvoiceKind.PURCHASE, operationKey, supplierInvoiceNumber, purchaseOrderId, vatBp, notes);
+    }
+
+    private Invoice issue(Session session, InvoiceKind kind, String operationKey, String invoiceNumber, long orderId, int vatBp, String notes) {
         id(orderId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            accounting.findOrderHeader(c, orderId).orElseThrow(() -> missing("Order"));
-            return accounting.orderLinePricings(c, orderId);
-        });
-    }
-
-    public LinePricing setPurchaseLinePricing(Session session, long purchaseLineId, long unitPriceMinor, int discountBp, int vatBp) {
-        id(purchaseLineId);
-        MinorMoney.amount(unitPriceMinor);
-        PricingMath.basisPoints(discountBp, "Discount rate");
-        PricingMath.basisPoints(vatBp, "VAT rate");
-        return transactions.inTransaction(c -> {
-            long actor = authorization.require(c, session, Permission.MANAGE_PURCHASING);
-            var line = accounting.findPurchaseLine(c, purchaseLineId).orElseThrow(() -> missing("Purchase line"));
-            if ("CANCELLED".equals(line.orderStatus())) {
-                throw rule("Cannot set pricing on a cancelled purchase order");
-            }
-            if (accounting.findInvoiceByPurchaseOrder(c, line.purchaseOrderId()).isPresent()) {
-                throw rule("Cannot change pricing of an already invoiced purchase order");
-            }
-            LinePricing pricing = PricingMath.forScaledMaterialUnits(purchaseLineId, line.quantity(), unitPriceMinor, discountBp, vatBp);
-            accounting.upsertPurchaseLinePricing(c, pricing, actor);
-            record(c, actor, "Accounting", "PURCHASE_LINE_PRICED", line.orderNumber(),
-                    "Line #" + purchaseLineId + "; unit " + unitPriceMinor + " minor TRY; discount " + discountBp + " bp; VAT " + vatBp + " bp; total " + pricing.totalMinor());
-            return pricing;
-        });
-    }
-
-    public Map<Long, LinePricing> purchaseLinePricings(Session session, long purchaseOrderId) {
-        id(purchaseOrderId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            accounting.findPurchaseHeader(c, purchaseOrderId).orElseThrow(() -> missing("Purchase order"));
-            return accounting.purchaseLinePricings(c, purchaseOrderId);
-        });
-    }
-
-    public Map<Long, Long> latestMaterialPurchasePrices(Session session) {
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.latestMaterialPurchasePrices(c);
-        });
-    }
-
-    public OrderProfitability orderProfitability(Session session, long orderId) {
-        id(orderId);
-        var costSummary = costing.orderSummary(session, orderId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            accounting.findOrderHeader(c, orderId).orElseThrow(() -> missing("Order"));
-            int totalLines = accounting.countOrderLines(c, orderId);
-            var pricings = accounting.orderLinePricings(c, orderId);
-            long gross = 0L, discount = 0L, net = 0L, vat = 0L, total = 0L;
-            for (var p : pricings.values()) {
-                gross = MinorMoney.add(gross, p.grossMinor());
-                discount = MinorMoney.add(discount, p.discountMinor());
-                net = MinorMoney.add(net, p.netMinor());
-                vat = MinorMoney.add(vat, p.vatMinor());
-                total = MinorMoney.add(total, p.totalMinor());
-            }
-            long estimatedCost = costSummary.estimatedTotalMinor();
-            long actualCost = costSummary.actualTotalMinor();
-            long estimatedProfit = Math.subtractExact(net, estimatedCost);
-            long actualProfit = Math.subtractExact(net, actualCost);
-            int marginBp = PricingMath.marginBasisPoints(net, actualProfit);
-            var existingInvoice = accounting.findInvoiceByCustomerOrder(c, orderId);
-            return new OrderProfitability(
-                    orderId,
-                    totalLines,
-                    pricings.size(),
-                    gross,
-                    discount,
-                    net,
-                    vat,
-                    total,
-                    costSummary.productionCount(),
-                    costSummary.estimatedProductionCount(),
-                    costSummary.materialCostedProductionCount(),
-                    estimatedCost,
-                    actualCost,
-                    estimatedProfit,
-                    actualProfit,
-                    marginBp,
-                    existingInvoice.isPresent(),
-                    existingInvoice.map(CommercialInvoice::invoiceNumber).orElse(null),
-                    MinorMoney.CURRENCY);
-        });
-    }
-
-    public CommercialInvoice issueSalesInvoice(Session session, String operationKey, String invoiceNumber,
-                                               long customerOrderId, String notes) {
-        id(customerOrderId);
         String key = required(operationKey, "Invoice operation key", 128);
-        String number = code(invoiceNumber);
-        String cleanNotes = optional(notes, "Invoice notes", 1000);
-        if (cleanNotes == null) cleanNotes = "";
-        final String resolvedNotes = cleanNotes;
+        String typed = invoiceNumber == null || invoiceNumber.isBlank() ? null : required(invoiceNumber, "Invoice number", 64);
+        if (vatBp < 0 || vatBp > 10_000) invalid("VAT rate must be 0% to 100%");
+        String note = notes == null ? "" : notes.strip();
+        if (note.length() > 1000) invalid("Invoice notes can have at most 1000 characters");
+        boolean sales = kind == InvoiceKind.SALES;
         return transactions.inTransaction(c -> {
             long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
-            if (accounting.invoiceOperationKeyExists(c, key) || accounting.ledgerOperationKeyExists(c, key)) {
-                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Invoice operation key has already been posted");
-            }
-            var order = accounting.findOrderHeader(c, customerOrderId).orElseThrow(() -> missing("Order"));
-            if ("DRAFT".equals(order.status()) || "CANCELLED".equals(order.status())) {
-                throw rule("Sales invoice requires a confirmed, in-production or fulfilled customer order");
-            }
-            if (accounting.findInvoiceByCustomerOrder(c, customerOrderId).isPresent()) {
-                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "A sales invoice has already been issued for this order");
-            }
-            int lineCount = accounting.countOrderLines(c, customerOrderId);
-            var pricings = accounting.orderLinePricings(c, customerOrderId);
-            if (lineCount == 0 || pricings.size() != lineCount) {
-                throw rule("All customer order lines must have a sales price before issuing an invoice");
-            }
-            long gross = 0L, discount = 0L, net = 0L, vat = 0L, total = 0L;
-            for (var p : pricings.values()) {
-                gross = MinorMoney.add(gross, p.grossMinor());
-                discount = MinorMoney.add(discount, p.discountMinor());
-                net = MinorMoney.add(net, p.netMinor());
-                vat = MinorMoney.add(vat, p.vatMinor());
-                total = MinorMoney.add(total, p.totalMinor());
-            }
-            if (total <= 0) {
-                throw rule("Invoice total must be greater than zero");
-            }
-            long invoiceId = accounting.insertInvoice(c, number, "SALES", "CUSTOMER", order.customerId(),
-                    customerOrderId, null, gross, discount, net, vat, total, resolvedNotes, key, actor);
-            accounting.insertLedgerEntry(c, key, "CUSTOMER", order.customerId(), "SALES_INVOICE", invoiceId,
-                    number, total, 0L, "Sales invoice for order " + order.orderNumber(), actor);
-            record(c, actor, "Accounting", "SALES_INVOICE_ISSUED", number,
-                    "Customer #" + order.customerId() + " (" + order.customerName() + "); Order " + order.orderNumber() + "; Total minor TRY " + total);
-            accounting.recordOrderAudit(c, customerOrderId, "SALES_INVOICE_ISSUED",
-                    number + " (Total minor TRY " + total + ")", actor);
-            return accounting.findInvoice(c, invoiceId).orElseThrow(() -> missing("Commercial invoice"));
+            if (repository.operationExists(c, key)) throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Invoice has already been posted");
+            var preview = preview(c, kind, orderId);
+            if (preview.problem() != null) throw rule(preview.problem());
+            String number = typed != null ? typed : Numbering.next(c, DocumentType.INVOICE, 0);
+            if (sales ? repository.salesNumberExists(c, number) : repository.supplierNumberExists(c, preview.partyId(), number))
+                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Invoice number " + number + " is already used");
+            long vat = preview.vatMinor(vatBp), total = Money.add(preview.netMinor(), vat);
+            long invoice = repository.insertInvoice(c, number, kind, preview.partyId(), orderId, preview.netMinor(), vatBp, vat, total,
+                    preview.documentCurrency(), preview.documentNetMinor(), note, key, actor);
+            String description = (sales ? "Sales invoice for order " : "Purchase invoice for PO ") + preview.orderNumber();
+            repository.insertEntry(c, key, sales ? LedgerEntryType.SALES_INVOICE : LedgerEntryType.PURCHASE_INVOICE, preview.partyId(), invoice, number,
+                    sales ? total : 0, sales ? 0 : total, description, actor);
+            record(c, actor, "Accounting", sales ? "SALES_INVOICE_ISSUED" : "PURCHASE_INVOICE_RECORDED", number,
+                    preview.partyName() + " · " + preview.orderNumber() + " · " + amount(total) + " TRY incl. VAT " + amount(vat));
+            return repository.invoice(c, invoice).orElseThrow(() -> missing("Invoice"));
         });
     }
 
-    public CommercialInvoice issuePurchaseInvoice(Session session, String operationKey, String invoiceNumber,
-                                                  long purchaseOrderId, String notes) {
-        id(purchaseOrderId);
-        String key = required(operationKey, "Invoice operation key", 128);
-        String number = code(invoiceNumber);
-        String cleanNotes = optional(notes, "Invoice notes", 1000);
-        if (cleanNotes == null) cleanNotes = "";
-        final String resolvedNotes = cleanNotes;
+    private InvoicePreview preview(Connection c, InvoiceKind kind, long orderId) throws SQLException {
+        boolean sales = kind == InvoiceKind.SALES;
+        var head = (sales ? repository.customerOrder(c, orderId) : repository.purchaseOrder(c, orderId))
+                .orElseThrow(() -> missing(sales ? "Order" : "Purchase order"));
+        var lines = new ArrayList<InvoicePreview.Line>();
+        String problem = null;
+        if (head.status().equals("DRAFT") || head.status().equals("CANCELLED"))
+            problem = sales ? "Only a confirmed order can be invoiced" : "Only a placed purchase order can be invoiced";
+        else if ((sales ? repository.invoiceForCustomerOrder(c, orderId) : repository.invoiceForPurchaseOrder(c, orderId)).isPresent())
+            problem = (sales ? "Order " : "Purchase order ") + head.number() + " is already invoiced";
+        long net = 0, documentNet = 0;
+        var currencies = new java.util.HashSet<String>();
+        var rows = sales ? repository.salesLines(c, orderId) : repository.purchaseLines(c, orderId);
+        if (rows.isEmpty() && problem == null) problem = "The order has no lines";
+        for (var row : rows) {
+            if (row.unitPriceMinor() == null || row.currency() == null) {
+                if (problem == null) problem = row.item() + " has no price; " + (sales ? "an order is priced from the product's price list when it is confirmed"
+                        : "price every line before placing the purchase order");
+                continue;
+            }
+            if (row.rateMicros() == null) { if (problem == null) problem = "The exchange rate of " + row.item() + " is not locked yet"; continue; }
+            long amount = sales ? Money.times(row.unitPriceMinor(), row.quantity()) : Money.lineTotal(row.quantity(), row.unitPriceMinor());
+            long base = Money.toBase(amount, row.rateMicros());
+            lines.add(new InvoicePreview.Line(row.item(), row.quantity(), row.currency(), row.unitPriceMinor(), amount, row.rateMicros(), base));
+            net = Money.add(net, base); documentNet = Money.add(documentNet, amount); currencies.add(row.currency());
+        }
+        if (problem == null && net <= 0) problem = "The invoice total must be greater than zero";
+        String currency = currencies.size() == 1 ? currencies.iterator().next() : Money.BASE;
+        return new InvoicePreview(kind, orderId, head.number(), head.partyId(), head.partyName(), lines, net, currency,
+                currencies.size() == 1 ? documentNet : null, problem);
+    }
+
+    public Optional<Invoice> invoiceForOrder(Session session, InvoiceKind kind, long orderId) {
+        Objects.requireNonNull(kind, "Invoice kind is required"); id(orderId);
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_OPERATIONS);
+            return kind == InvoiceKind.SALES ? repository.invoiceForCustomerOrder(c, orderId) : repository.invoiceForPurchaseOrder(c, orderId);
+        });
+    }
+
+    /** The latest 500 invoices, newest first; {@code kind} null lists sales and purchase invoices together. */
+    public List<Invoice> invoices(Session session, InvoiceKind kind) {
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return repository.invoices(c, kind, 500); });
+    }
+
+    // ------------------------------------------------------------------ collections and payments
+
+    /** Money received from a customer (TRY minor units); the reference is e.g. a bank transfer or receipt number. */
+    public LedgerEntry recordCollection(Session session, String operationKey, long customerId, String reference, long amountMinor, String description) {
+        return settle(session, LedgerEntryType.COLLECTION, operationKey, customerId, reference, amountMinor, description);
+    }
+
+    /** Money paid to a supplier (TRY minor units). */
+    public LedgerEntry recordPayment(Session session, String operationKey, long supplierId, String reference, long amountMinor, String description) {
+        return settle(session, LedgerEntryType.PAYMENT, operationKey, supplierId, reference, amountMinor, description);
+    }
+
+    private LedgerEntry settle(Session session, LedgerEntryType type, String operationKey, long partyId, String reference, long amountMinor, String description) {
+        id(partyId);
+        boolean collection = type == LedgerEntryType.COLLECTION;
+        String key = required(operationKey, "Operation key", 128);
+        String ref = required(reference, "Reference", 64);
+        if (amountMinor <= 0) invalid((collection ? "Collection" : "Payment") + " amount must be positive");
+        Money.amount(amountMinor, "Amount");
+        String text = description == null ? "" : description.strip();
+        if (text.length() > 500) invalid("Description can have at most 500 characters");
         return transactions.inTransaction(c -> {
             long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
-            if (accounting.invoiceOperationKeyExists(c, key) || accounting.ledgerOperationKeyExists(c, key)) {
-                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Invoice operation key has already been posted");
-            }
-            var po = accounting.findPurchaseHeader(c, purchaseOrderId).orElseThrow(() -> missing("Purchase order"));
-            if ("DRAFT".equals(po.status()) || "CANCELLED".equals(po.status())) {
-                throw rule("Purchase invoice requires an ordered or received purchase order");
-            }
-            if (accounting.findInvoiceByPurchaseOrder(c, purchaseOrderId).isPresent()) {
-                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "A purchase invoice has already been issued for this purchase order");
-            }
-            int lineCount = accounting.countPurchaseLines(c, purchaseOrderId);
-            var pricings = accounting.purchaseLinePricings(c, purchaseOrderId);
-            if (lineCount == 0 || pricings.size() != lineCount) {
-                throw rule("All purchase order lines must have a unit purchase price before issuing an invoice");
-            }
-            long gross = 0L, discount = 0L, net = 0L, vat = 0L, total = 0L;
-            for (var p : pricings.values()) {
-                gross = MinorMoney.add(gross, p.grossMinor());
-                discount = MinorMoney.add(discount, p.discountMinor());
-                net = MinorMoney.add(net, p.netMinor());
-                vat = MinorMoney.add(vat, p.vatMinor());
-                total = MinorMoney.add(total, p.totalMinor());
-            }
-            if (total <= 0) {
-                throw rule("Invoice total must be greater than zero");
-            }
-            long invoiceId = accounting.insertInvoice(c, number, "PURCHASE", "SUPPLIER", po.supplierId(),
-                    null, purchaseOrderId, gross, discount, net, vat, total, resolvedNotes, key, actor);
-            accounting.insertLedgerEntry(c, key, "SUPPLIER", po.supplierId(), "PURCHASE_INVOICE", invoiceId,
-                    number, 0L, total, "Purchase invoice for PO " + po.orderNumber(), actor);
-            record(c, actor, "Accounting", "PURCHASE_INVOICE_ISSUED", number,
-                    "Supplier #" + po.supplierId() + " (" + po.supplierName() + "); PO " + po.orderNumber() + "; Total minor TRY " + total);
-            return accounting.findInvoice(c, invoiceId).orElseThrow(() -> missing("Commercial invoice"));
+            if (repository.operationExists(c, key)) throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "This entry has already been posted");
+            if (collection ? !repository.customerExists(c, partyId) : !repository.supplierExists(c, partyId)) throw missing(collection ? "Customer" : "Supplier");
+            long entry = repository.insertEntry(c, key, type, partyId, null, ref, collection ? 0 : amountMinor, collection ? amountMinor : 0, text, actor);
+            var saved = repository.entry(c, entry).orElseThrow(() -> missing("Ledger entry"));
+            record(c, actor, "Accounting", collection ? "COLLECTION_RECORDED" : "PAYMENT_RECORDED", ref, saved.partyName() + " · " + amount(amountMinor) + " TRY");
+            return saved;
         });
     }
 
-    public AccountLedgerEntry recordCustomerCollection(Session session, String operationKey, long customerId,
-                                                       String referenceNumber, long amountMinor, String description) {
-        id(customerId);
-        String key = required(operationKey, "Collection operation key", 128);
-        String ref = code(referenceNumber);
-        if (amountMinor <= 0) invalid("Collection amount must be positive");
-        MinorMoney.amount(amountMinor);
-        String desc = required(description, "Collection description", 500);
-        return transactions.inTransaction(c -> {
-            long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
-            if (accounting.ledgerOperationKeyExists(c, key)) {
-                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Collection operation key has already been posted");
-            }
-            if (!accounting.customerExists(c, customerId)) throw missing("Customer");
-            long entryId = accounting.insertLedgerEntry(c, key, "CUSTOMER", customerId, "COLLECTION", null,
-                    ref, 0L, amountMinor, desc, actor);
-            record(c, actor, "Accounting", "CUSTOMER_COLLECTION", ref,
-                    "Customer #" + customerId + "; amount minor TRY " + amountMinor + "; " + desc);
-            return accounting.findLedgerEntry(c, entryId).orElseThrow(() -> missing("Account ledger entry"));
-        });
+    // ------------------------------------------------------------------ accounts
+
+    public List<PartyAccount> customerAccounts(Session session) {
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return repository.customerAccounts(c); });
     }
 
-    public AccountLedgerEntry recordSupplierPayment(Session session, String operationKey, long supplierId,
-                                                    String referenceNumber, long amountMinor, String description) {
-        id(supplierId);
-        String key = required(operationKey, "Payment operation key", 128);
-        String ref = code(referenceNumber);
-        if (amountMinor <= 0) invalid("Payment amount must be positive");
-        MinorMoney.amount(amountMinor);
-        String desc = required(description, "Payment description", 500);
-        return transactions.inTransaction(c -> {
-            long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
-            if (accounting.ledgerOperationKeyExists(c, key)) {
-                throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Payment operation key has already been posted");
-            }
-            if (!accounting.supplierExists(c, supplierId)) throw missing("Supplier");
-            long entryId = accounting.insertLedgerEntry(c, key, "SUPPLIER", supplierId, "PAYMENT", null,
-                    ref, amountMinor, 0L, desc, actor);
-            record(c, actor, "Accounting", "SUPPLIER_PAYMENT", ref,
-                    "Supplier #" + supplierId + "; amount minor TRY " + amountMinor + "; " + desc);
-            return accounting.findLedgerEntry(c, entryId).orElseThrow(() -> missing("Account ledger entry"));
-        });
+    public List<PartyAccount> supplierAccounts(Session session) {
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return repository.supplierAccounts(c); });
     }
 
-    public List<CommercialInvoice> listInvoices(Session session, int limit, int offset) {
-        page(limit, offset);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.listInvoices(c, limit, offset);
-        });
-    }
-
-    public Optional<CommercialInvoice> invoiceForCustomerOrder(Session session, long customerOrderId) {
-        id(customerOrderId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.findInvoiceByCustomerOrder(c, customerOrderId);
-        });
-    }
-
-    public Optional<CommercialInvoice> invoiceForPurchaseOrder(Session session, long purchaseOrderId) {
-        id(purchaseOrderId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.findInvoiceByPurchaseOrder(c, purchaseOrderId);
-        });
-    }
-
-    public List<PartyAccountSummary> customerAccounts(Session session) {
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.customerAccountSummaries(c);
-        });
-    }
-
-    public List<PartyAccountSummary> supplierAccounts(Session session) {
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.supplierAccountSummaries(c);
-        });
-    }
-
-    public List<AccountLedgerEntry> customerLedger(Session session, Long customerId, int limit, int offset) {
-        page(limit, offset);
+    /** The latest 500 movements of a customer (or of every customer when null), oldest first. */
+    public List<LedgerEntry> customerLedger(Session session, Long customerId) {
         if (customerId != null) id(customerId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.listLedgerEntries(c, "CUSTOMER", customerId, limit, offset);
-        });
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return repository.customerEntries(c, customerId, 500); });
     }
 
-    public List<AccountLedgerEntry> supplierLedger(Session session, Long supplierId, int limit, int offset) {
-        page(limit, offset);
+    public List<LedgerEntry> supplierLedger(Session session, Long supplierId) {
         if (supplierId != null) id(supplierId);
-        return transactions.inTransaction(c -> {
-            authorization.require(c, session, Permission.READ_OPERATIONS);
-            return accounting.listLedgerEntries(c, "SUPPLIER", supplierId, limit, offset);
-        });
+        return transactions.inTransaction(c -> { authorization.require(c, session, Permission.READ_OPERATIONS); return repository.supplierEntries(c, supplierId, 500); });
     }
 
-    private static RegulonException rule(String message) {
-        return new RegulonException(ErrorCode.BUSINESS_RULE, message);
-    }
+    private static String amount(long minor) { return java.math.BigDecimal.valueOf(minor, 2).setScale(2, RoundingMode.UNNECESSARY).toPlainString(); }
+
+    private static RegulonException rule(String message) { return new RegulonException(ErrorCode.BUSINESS_RULE, message); }
 }

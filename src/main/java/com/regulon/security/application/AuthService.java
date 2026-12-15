@@ -152,44 +152,73 @@ public final class AuthService {
         });
     }
 
-    public void resetPassword(Session session, long userId, char[] newPassword) {
-        if (userId <= 0) throw new RegulonException(ErrorCode.INVALID_INPUT, "User id must be positive");
-        transactions.inTransaction(connection -> authorization.require(connection, session, Permission.MANAGE_USERS));
-        String hash = passwords.hash(newPassword);
-        transactions.inTransaction(connection -> {
-            long actor = authorization.require(connection, session, Permission.MANAGE_USERS);
-            requireUser(connection, userId);
-            repository.updatePassword(connection, userId, hash, actor != userId);
-            repository.audit(connection, actor, "PASSWORD_RESET", userId, clock.millis());
-            return null;
-        });
-    }
-
-    public void changePassword(Session session, char[] currentPassword, char[] newPassword) {
-        SecurityRepository.Account snapshot = transactions.inTransaction(connection -> {
-            long actor = authorization.require(connection, session, Permission.READ_OPERATIONS);
-            return requireUser(connection, actor);
-        });
-        boolean verified = passwords.verify(currentPassword, snapshot.passwordHash());
-        if (!verified) {
-            throw new RegulonException(ErrorCode.INVALID_INPUT, "Current password is incorrect");
-        }
-        String hash = passwords.hash(newPassword);
-        transactions.inTransaction(connection -> {
-            long actor = authorization.require(connection, session, Permission.READ_OPERATIONS);
-            requireUser(connection, actor);
-            repository.updatePassword(connection, actor, hash, false);
-            repository.audit(connection, actor, "PASSWORD_CHANGED", actor, clock.millis());
-            return null;
-        });
-    }
-
     public List<UserView> listUsers(Session session) {
         return transactions.inTransaction(connection -> {
             authorization.require(connection, session, Permission.MANAGE_USERS);
             return repository.list(connection);
         });
     }
+
+    // ------------------------------------------------------------------ administration
+
+    /** Users with lock state, failed attempts and last sign-in. */
+    public List<com.regulon.security.domain.UserAccount> accounts(Session session) {
+        return transactions.inTransaction(connection -> {
+            authorization.require(connection, session, Permission.MANAGE_USERS);
+            return repository.accounts(connection, clock.millis());
+        });
+    }
+
+    /** Accounts, sign-ins of the last 30 days, locked accounts and the last backup. */
+    public com.regulon.security.domain.SecuritySummary securitySummary(Session session) {
+        return transactions.inTransaction(connection -> {
+            authorization.require(connection, session, Permission.MANAGE_USERS);
+            long now = clock.millis(), since = now - Duration.ofDays(30).toMillis();
+            var users = repository.list(connection);
+            int active = (int) users.stream().filter(UserView::active).count();
+            var backup = repository.latest(connection, "BACKUP_REQUESTED");
+            return new com.regulon.security.domain.SecuritySummary(users.size(), active, (int) repository.activeAdministratorCount(connection),
+                    (int) repository.lockedCount(connection, now), repository.countEvents(connection, "LOGIN_SUCCEEDED", since),
+                    repository.countEvents(connection, "LOGIN_FAILED", since) + repository.countEvents(connection, "ACCOUNT_LOCKED", since),
+                    backup.map(b -> (Long) b[0]).orElse(null), backup.map(b -> (String) b[1]).orElse(null));
+        });
+    }
+
+    /** Security events newest first with actor and subject names. */
+    public List<com.regulon.security.domain.SecurityLogEntry> securityLog(Session session, int limit, int offset) {
+        if (limit < 1 || limit > 500 || offset < 0) throw new RegulonException(ErrorCode.INVALID_INPUT, "Page limit must be 1 to 500 and offset cannot be negative");
+        return transactions.inTransaction(connection -> {
+            authorization.require(connection, session, Permission.MANAGE_USERS);
+            return repository.log(connection, limit, offset);
+        });
+    }
+
+    /** Clears a sign-in lock and the failed attempts. */
+    public void unlock(Session session, long userId) {
+        transactions.inTransaction(connection -> {
+            long actor = authorization.require(connection, session, Permission.MANAGE_USERS);
+            requireUser(connection, userId);
+            repository.recordLoginState(connection, userId, 0, null);
+            repository.audit(connection, actor, "ACCOUNT_UNLOCKED", userId, clock.millis());
+            return null;
+        });
+    }
+
+    /** Sets a new password for a user (12–128 characters), clears any lock and ends that user's sessions. */
+    public void resetPassword(Session session, long userId, char[] password) {
+        transactions.inTransaction(connection -> { authorization.require(connection, session, Permission.MANAGE_USERS); requireUser(connection, userId); return null; });
+        String hash = passwords.hash(password);
+        transactions.inTransaction(connection -> {
+            long actor = authorization.require(connection, session, Permission.MANAGE_USERS);
+            requireUser(connection, userId);
+            repository.setPassword(connection, userId, hash);
+            repository.audit(connection, actor, "PASSWORD_RESET", userId, clock.millis());
+            return null;
+        });
+    }
+
+    /** What a role allows, for the role matrix. */
+    public static Set<Permission> permissionsOf(Role role) { return Authorization.permissionsOf(role); }
 
     private SecurityRepository.Account requireUser(Connection connection, long id) throws SQLException {
         if (id <= 0) throw new RegulonException(ErrorCode.INVALID_INPUT, "User id must be positive");

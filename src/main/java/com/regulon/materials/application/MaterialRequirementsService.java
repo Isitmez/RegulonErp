@@ -3,29 +3,23 @@ package com.regulon.materials.application;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.TransactionManager;
-import com.regulon.inventory.domain.MaterialUnit;
 import com.regulon.inventory.persistence.WarehouseRepository;
 import com.regulon.materials.domain.MaterialRequirement;
+import com.regulon.materials.domain.OrderRequirement;
+import com.regulon.materials.domain.RequirementsOverview;
 import com.regulon.materials.persistence.BomRepository;
 import com.regulon.materials.persistence.RequirementsRepository;
 import com.regulon.orders.domain.OrderStatus;
 import com.regulon.orders.persistence.OrderRepository;
-import com.regulon.purchasing.domain.PurchaseOrder;
-import com.regulon.purchasing.domain.PurchaseValidation;
-import com.regulon.purchasing.persistence.PurchaseRepository;
 import com.regulon.security.application.Authorization;
 import com.regulon.security.domain.Permission;
 import com.regulon.security.domain.Session;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import static com.regulon.activity.persistence.ActivityRepository.record;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
@@ -36,154 +30,177 @@ public final class MaterialRequirementsService {
     private final BomRepository boms;
     private final RequirementsRepository stock;
     private final WarehouseRepository warehouses;
-    private final PurchaseRepository purchases;
-
-    public MaterialRequirementsService(TransactionManager transactions,Authorization authorization,OrderRepository orders,
-                                       BomRepository boms,RequirementsRepository stock,WarehouseRepository warehouses) {
-        this(transactions,authorization,orders,boms,stock,warehouses,new PurchaseRepository());
-    }
+    private final com.regulon.purchasing.persistence.PurchasePlanningRepository planning;
 
     public MaterialRequirementsService(TransactionManager transactions,Authorization authorization,OrderRepository orders,
                                        BomRepository boms,RequirementsRepository stock,WarehouseRepository warehouses,
-                                       PurchaseRepository purchases) {
+                                       com.regulon.purchasing.persistence.PurchasePlanningRepository planning) {
         this.transactions=Objects.requireNonNull(transactions); this.authorization=Objects.requireNonNull(authorization);
         this.orders=Objects.requireNonNull(orders); this.boms=Objects.requireNonNull(boms); this.stock=Objects.requireNonNull(stock);
-        this.warehouses=Objects.requireNonNull(warehouses); this.purchases=Objects.requireNonNull(purchases);
+        this.warehouses=Objects.requireNonNull(warehouses); this.planning=Objects.requireNonNull(planning);
     }
 
-    public List<MaterialRequirement> calculate(Session session,long orderId,Map<Long,Long> lineBomVersions,long warehouseId) {
-        Map<Long,Long> selected=validateInputs(orderId,lineBomVersions,warehouseId);
+    // ------------------------------------------------------------------ open orders, covered in priority order
+
+    /** Every open order's remaining need and every material's shortage, covered by due date (see {@link RequirementsOverview}). */
+    public RequirementsOverview overview(Session session) {
         return transactions.inTransaction(c -> {
             authorization.require(c,session,Permission.READ_OPERATIONS);
-            return computeRequirements(c,orderId,selected,warehouseId);
+            var result=compute(c,null,Map.of());
+            return new RequirementsOverview(result.orders(),result.materials());
         });
     }
 
     /**
-     * Returns active unreceived purchase quantities (quantity - received_qty) per materialId
-     * across all non-cancelled MRP purchase orders linked to the given customer order.
+     * One open order in detail. {@code recipes} (order line id → recipe version) replaces the latest recipe for that
+     * line's unplanned pieces; other orders keep their priority, so the coverage shown is what is left for this order.
      */
-    public Map<Long,Long> openPurchaseQuantities(Session session,long orderId) {
+    public OrderRequirement order(Session session,long orderId,Map<Long,Long> recipes) {
         id(orderId);
+        var chosen=new java.util.HashMap<Long,Long>();
+        if(recipes!=null) for(var e:recipes.entrySet()) { if(e.getKey()==null || e.getValue()==null) invalid("Recipe choices are required"); chosen.put(id(e.getKey()),id(e.getValue())); }
         return transactions.inTransaction(c -> {
             authorization.require(c,session,Permission.READ_OPERATIONS);
-            orders.find(c,orderId).orElseThrow(() -> missing("Order"));
-            return purchases.openMrpOrderedQuantities(c,orderId);
+            var result=compute(c,orderId,chosen);
+            var detail=result.details().get(orderId);
+            if(detail==null) throw new RegulonException(ErrorCode.BUSINESS_RULE,"Only open orders with lines have material requirements");
+            return detail;
         });
     }
 
-    /**
-     * Creates a DRAFT PurchaseOrder directly from the remaining net material shortages
-     * (shortageQty minus already open unreceived MRP purchase order quantities) for the customer order.
-     */
-    public PurchaseOrder createPurchaseOrder(Session session,long orderId,Map<Long,Long> lineBomVersions,long warehouseId,
-                                             String purchaseOrderNumber,long supplierId) {
-        return createPurchaseOrder(session,orderId,lineBomVersions,warehouseId,purchaseOrderNumber,supplierId,null);
+    private record Computation(List<RequirementsOverview.OrderNeed> orders,Map<Long,OrderRequirement> details,List<RequirementsOverview.MaterialNeed> materials) { }
+
+    private record Pools(Map<Long,Long> stockLeft,Map<Long,Long> ordersLeft,Map<Long,Long> initialStock,Map<Long,Long> initialOrders,Map<String,Long> customerLeft) {
+        Pools() { this(new java.util.HashMap<>(),new java.util.HashMap<>(),new java.util.HashMap<>(),new java.util.HashMap<>(),new java.util.HashMap<>()); }
     }
 
-    /**
-     * Creates a DRAFT PurchaseOrder from MRP shortages and establishes a persistent traceability link
-     * between the customer order, target warehouse, and generated purchase order.
-     * If requestedQuantities is null, all remaining positive net shortages are included automatically.
-     */
-    public PurchaseOrder createPurchaseOrder(Session session,long orderId,Map<Long,Long> lineBomVersions,long warehouseId,
-                                             String purchaseOrderNumber,long supplierId,Map<Long,Long> requestedQuantities) {
-        Map<Long,Long> selected=validateInputs(orderId,lineBomVersions,warehouseId);
-        String number=code(purchaseOrderNumber);
-        id(supplierId);
-        return transactions.inTransaction(c -> {
-            long actor=authorization.require(c,session,Permission.MANAGE_PURCHASING);
-            authorization.require(c,session,Permission.READ_OPERATIONS);
-            if(!purchases.supplierExists(c,supplierId)) throw missing("Supplier");
-            var order=orders.find(c,orderId).orElseThrow(() -> missing("Order"));
-            List<MaterialRequirement> requirements=computeRequirements(c,orderId,selected,warehouseId);
-            Map<Long,MaterialRequirement> reqByMaterial=new HashMap<>();
-            for(var req:requirements) reqByMaterial.put(req.materialId(),req);
-
-            Map<Long,Long> toOrder=new TreeMap<>();
-            if(requestedQuantities==null) {
-                Map<Long,Long> openOrdered=purchases.openMrpOrderedQuantities(c,orderId);
-                for(var req:requirements) {
-                    long open=openOrdered.getOrDefault(req.materialId(),0L);
-                    long netShortage=req.shortageQty()>open?Math.subtractExact(req.shortageQty(),open):0L;
-                    if(netShortage>0) {
-                        var unit=purchases.materialUnit(c,req.materialId()).orElseThrow(() -> missing("Material"));
-                        if(unit==MaterialUnit.PIECE && netShortage%1000!=0) {
-                            netShortage=Math.multiplyExact((netShortage+999L)/1000L,1000L);
+    private Computation compute(java.sql.Connection c,Long focus,Map<Long,Long> recipes) throws java.sql.SQLException {
+        try {
+            var infos=stock.materials(c);
+            var supplied=planning.customerSupplied(c);
+            var pools=new Pools();
+            var totalNeed=new java.util.LinkedHashMap<Long,Long>(); var totalShort=new java.util.HashMap<Long,Long>();
+            var firstShort=new java.util.HashMap<Long,java.time.LocalDate>(); var shortOrders=new java.util.HashMap<Long,List<String>>();
+            var suppliers=new java.util.HashMap<Long,java.util.Optional<com.regulon.purchasing.persistence.PurchasePlanningRepository.LastPurchase>>();
+            var needs=new ArrayList<RequirementsOverview.OrderNeed>(); var details=new java.util.LinkedHashMap<Long,OrderRequirement>();
+            for(var order:stock.openOrders(c)) {
+                var rows=stock.lines(c,order.id());
+                if(rows.isEmpty()) continue;
+                var need=new java.util.LinkedHashMap<Long,Long>(); var lines=new ArrayList<OrderRequirement.Line>();
+                int missing=0; long pieces=0;
+                for(var row:rows) {
+                    pieces=Math.addExact(pieces,Math.max(0,row.quantity()-row.cut()));
+                    for(var produced:stock.productionNeed(c,row.id()).entrySet()) need.merge(produced.getKey(),produced.getValue(),Math::addExact);
+                    var options=stock.options(c,row.variantId());
+                    long unplanned=Math.max(0,row.quantity()-row.planned());
+                    Long bom=null; String version=null; boolean missingRecipe=false;
+                    if(unplanned>0) {
+                        Long choice=focus!=null && focus==order.id() ? recipes.get(row.id()) : null;
+                        if(choice!=null) { long wanted=choice; if(options.stream().noneMatch(o -> o.id()==wanted)) invalid("The chosen recipe does not belong to "+row.sku()); }
+                        if(choice==null && !options.isEmpty()) choice=options.getLast().id();
+                        if(choice==null) { missingRecipe=true; missing++; }
+                        else {
+                            bom=choice; long picked=choice;
+                            version=options.stream().filter(o -> o.id()==picked).findFirst().orElseThrow().version();
+                            for(var component:stock.components(c,picked).entrySet())
+                                need.merge(component.getKey(),Math.multiplyExact(component.getValue(),unplanned),Math::addExact);
                         }
-                        PurchaseValidation.quantity(netShortage);
-                        toOrder.put(req.materialId(),netShortage);
+                    }
+                    lines.add(new OrderRequirement.Line(row.id(),row.variantId(),row.sku(),row.productId(),row.productCode(),row.productName(),row.size(),row.colour(),
+                            row.quantity(),row.planned(),row.cut(),bom,version,missingRecipe,options));
+                }
+                var materials=new ArrayList<OrderRequirement.Material>(); int shortCount=0; long shortValue=0;
+                for(var entry:need.entrySet()) {
+                    long material=entry.getKey(), quantity=entry.getValue();
+                    if(quantity<=0) continue;
+                    var info=infos.get(material);
+                    if(supplied.contains(order.customerId()+":"+material)) {
+                        String key=order.customerId()+":"+material;
+                        if(!pools.customerLeft().containsKey(key)) pools.customerLeft().put(key,Math.max(0,stock.customerAvailable(c,material,order.customerId())));
+                        long pool=pools.customerLeft().get(key), take=Math.min(quantity,pool);
+                        pools.customerLeft().put(key,pool-take);
+                        if(quantity-take>0) shortCount++;
+                        materials.add(new OrderRequirement.Material(material,info.code(),info.name(),info.unit(),quantity,take,0,quantity-take,info.unitCostMinor(),true,null,order.customer()));
+                        continue;
+                    }
+                    if(!pools.stockLeft().containsKey(material)) {
+                        long free=Math.max(0,planning.available(c,material)), incoming=Math.max(0,planning.onOrder(c,material));
+                        pools.stockLeft().put(material,free); pools.initialStock().put(material,free);
+                        pools.ordersLeft().put(material,incoming); pools.initialOrders().put(material,incoming);
+                    }
+                    long fromStock=Math.min(quantity,pools.stockLeft().get(material)); pools.stockLeft().merge(material,-fromStock,Long::sum);
+                    long fromOrders=Math.min(quantity-fromStock,pools.ordersLeft().get(material)); pools.ordersLeft().merge(material,-fromOrders,Long::sum);
+                    long shortage=quantity-fromStock-fromOrders;
+                    if(!suppliers.containsKey(material)) suppliers.put(material,planning.lastPurchase(c,material));
+                    var last=suppliers.get(material);
+                    var line=new OrderRequirement.Material(material,info.code(),info.name(),info.unit(),quantity,fromStock,fromOrders,shortage,info.unitCostMinor(),false,
+                            last.map(com.regulon.purchasing.persistence.PurchasePlanningRepository.LastPurchase::supplierId).orElse(null),
+                            last.map(com.regulon.purchasing.persistence.PurchasePlanningRepository.LastPurchase::supplier).orElse(null));
+                    materials.add(line);
+                    totalNeed.merge(material,quantity,Math::addExact); totalShort.merge(material,shortage,Math::addExact);
+                    if(shortage>0) {
+                        shortCount++;
+                        if(line.shortageValueMinor()!=null) shortValue=Math.addExact(shortValue,line.shortageValueMinor());
+                        shortOrders.computeIfAbsent(material,k -> new ArrayList<>()).add(order.number());
+                        if(order.due()!=null) firstShort.merge(material,order.due(),(a,b) -> a.isBefore(b)?a:b);
                     }
                 }
-            } else {
-                for(var entry:requestedQuantities.entrySet()) {
-                    if(entry.getKey()==null || entry.getValue()==null) invalid("Material quantity selection cannot contain null entries");
-                    long materialId=entry.getKey();
-                    long quantity=entry.getValue();
-                    id(materialId);
-                    if(quantity==0L) continue;
-                    PurchaseValidation.quantity(quantity);
-                    var req=reqByMaterial.get(materialId);
-                    if(req==null) invalid("Material is not part of the selected BOM requirements for this order");
-                    if(req.shortageQty()<=0) throw new RegulonException(ErrorCode.BUSINESS_RULE,"Material has no shortage for the selected warehouse");
-                    var unit=purchases.materialUnit(c,materialId).orElseThrow(() -> missing("Material"));
-                    if(unit==MaterialUnit.PIECE && quantity%1000!=0) invalid("Piece quantities must be whole units (multiples of 1000)");
-                    toOrder.put(materialId,quantity);
-                }
+                materials.sort(java.util.Comparator.comparing((OrderRequirement.Material m) -> m.shortage()==0).thenComparing(OrderRequirement.Material::code));
+                int coverage=materials.isEmpty()?10_000:(int)Math.round((materials.size()-shortCount)*10_000.0/materials.size());
+                var head=new RequirementsOverview.OrderNeed(order.id(),order.number(),order.customer(),order.status(),order.due(),pieces,rows.size(),missing,
+                        materials.size(),shortCount,shortValue,coverage);
+                details.put(order.id(),new OrderRequirement(head,lines,materials));
+                if(!materials.isEmpty() || missing>0) needs.add(head);
             }
-
-            if(toOrder.isEmpty()) {
-                throw new RegulonException(ErrorCode.BUSINESS_RULE,"No material shortages remain to purchase for this order");
+            var materials=new ArrayList<RequirementsOverview.MaterialNeed>();
+            for(var entry:totalNeed.entrySet()) {
+                long material=entry.getKey(); var info=infos.get(material); long shortage=totalShort.getOrDefault(material,0L);
+                var last=suppliers.get(material);
+                Long value=info.unitCostMinor()==null||shortage==0?null:com.regulon.costing.domain.MinorMoney.materialCost(shortage,info.unitCostMinor());
+                materials.add(new RequirementsOverview.MaterialNeed(material,info.code(),info.name(),info.unit(),entry.getValue(),pools.initialStock().get(material),
+                        pools.initialOrders().get(material),shortage,info.unitCostMinor(),value,firstShort.get(material),shortOrders.getOrDefault(material,List.of()),
+                        last.map(com.regulon.purchasing.persistence.PurchasePlanningRepository.LastPurchase::supplierId).orElse(null),
+                        last.map(com.regulon.purchasing.persistence.PurchasePlanningRepository.LastPurchase::supplier).orElse(null)));
             }
-
-            long poId=purchases.insertOrder(c,number,supplierId,actor);
-            for(var entry:toOrder.entrySet()) {
-                purchases.insertLine(c,poId,entry.getKey(),entry.getValue());
-            }
-            purchases.insertMrpLink(c,poId,orderId,warehouseId,actor);
-            record(c,actor,"Purchasing","CREATED_FROM_MRP",number,
-                    "Customer order #"+orderId+" ("+order.orderNumber()+"); warehouse #"+warehouseId+"; lines "+toOrder.size());
-            purchases.recordOrderAudit(c,orderId,"MRP_PO_CREATED",
-                    number+" (#"+poId+") created from MRP shortages ("+toOrder.size()+" material line(s))",actor);
-            return purchases.find(c,poId).orElseThrow(() -> missing("Purchase order"));
-        });
-    }
-
-    private static Map<Long,Long> validateInputs(long orderId,Map<Long,Long> lineBomVersions,long warehouseId) {
-        id(orderId); id(warehouseId);
-        if(lineBomVersions==null || lineBomVersions.entrySet().stream().anyMatch(e -> e.getKey()==null || e.getValue()==null)) {
-            invalid("A BOM selection is required for every order line");
-        }
-        Map<Long,Long> selected=Map.copyOf(lineBomVersions);
-        selected.forEach((line,bom) -> {id(line); id(bom);});
-        return selected;
-    }
-
-    private List<MaterialRequirement> computeRequirements(Connection c,long orderId,Map<Long,Long> selected,long warehouseId) throws SQLException {
-        var order=orders.find(c,orderId).orElseThrow(() -> missing("Order"));
-        if(order.status()==OrderStatus.CANCELLED) throw new RegulonException(ErrorCode.BUSINESS_RULE,"Cannot plan a cancelled order");
-        warehouses.find(c,warehouseId).orElseThrow(() -> missing("Warehouse"));
-        var lines=orders.lines(c,orderId); var lineIds=new HashSet<Long>(); lines.forEach(line -> lineIds.add(line.id()));
-        if(lines.isEmpty() || !lineIds.equals(selected.keySet())) invalid("BOM selections must cover exactly the order's nonempty line set");
-        try {
-            Map<Long,Long> required=new TreeMap<>();
-            for(var line:lines) {
-                var version=boms.find(c,selected.get(line.id())).orElseThrow(() -> missing("BOM version"));
-                if(version.variantId()!=line.variantId()) invalid("BOM variant does not match the order line");
-                for(var component:version.components()) {
-                    long quantity=Math.multiplyExact(line.quantity(),component.quantityPerUnit());
-                    required.merge(component.materialId(),quantity,Math::addExact);
-                }
-            }
-            List<MaterialRequirement> result=new ArrayList<>();
-            for(var entry:required.entrySet()) {
-                long available=stock.available(c,entry.getKey(),warehouseId);
-                long shortage=available>=entry.getValue()?0:Math.subtractExact(entry.getValue(),available);
-                result.add(new MaterialRequirement(entry.getKey(),entry.getValue(),available,shortage));
-            }
-            return List.copyOf(result);
+            materials.sort(java.util.Comparator.comparing((RequirementsOverview.MaterialNeed m) -> m.shortage()==0).thenComparing(RequirementsOverview.MaterialNeed::code));
+            return new Computation(needs,details,materials);
         } catch(ArithmeticException overflow) {
             throw new RegulonException(ErrorCode.BUSINESS_RULE,"Material requirement exceeds the supported integer range",overflow);
         }
+    }
+
+    public List<MaterialRequirement> calculate(Session session,long orderId,Map<Long,Long> lineBomVersions,long warehouseId) {
+        id(orderId); id(warehouseId);
+        if(lineBomVersions==null || lineBomVersions.entrySet().stream().anyMatch(e -> e.getKey()==null || e.getValue()==null)) invalid("A BOM selection is required for every order line");
+        Map<Long,Long> selected=Map.copyOf(lineBomVersions);
+        selected.forEach((line,bom) -> {id(line); id(bom);});
+        return transactions.inTransaction(c -> {
+            authorization.require(c,session,Permission.READ_OPERATIONS);
+            var order=orders.find(c,orderId).orElseThrow(() -> missing("Order"));
+            if(order.status()==OrderStatus.CANCELLED) throw new RegulonException(ErrorCode.BUSINESS_RULE,"Cannot plan a cancelled order");
+            warehouses.find(c,warehouseId).orElseThrow(() -> missing("Warehouse"));
+            var lines=orders.lines(c,orderId); var lineIds=new HashSet<Long>(); lines.forEach(line -> lineIds.add(line.id()));
+            if(lines.isEmpty() || !lineIds.equals(selected.keySet())) invalid("BOM selections must cover exactly the order's nonempty line set");
+            try {
+                Map<Long,Long> required=new TreeMap<>();
+                for(var line:lines) {
+                    var version=boms.find(c,selected.get(line.id())).orElseThrow(() -> missing("BOM version"));
+                    if(version.variantId()!=line.variantId()) invalid("BOM variant does not match the order line");
+                    for(var component:version.components()) {
+                        long quantity=Math.multiplyExact(line.quantity(),component.quantityPerUnit());
+                        required.merge(component.materialId(),quantity,Math::addExact);
+                    }
+                }
+                List<MaterialRequirement> result=new ArrayList<>();
+                for(var entry:required.entrySet()) {
+                    long available=stock.available(c,entry.getKey(),warehouseId);
+                    long shortage=available>=entry.getValue()?0:Math.subtractExact(entry.getValue(),available);
+                    result.add(new MaterialRequirement(entry.getKey(),entry.getValue(),available,shortage));
+                }
+                return List.copyOf(result);
+            } catch(ArithmeticException overflow) {
+                throw new RegulonException(ErrorCode.BUSINESS_RULE,"Material requirement exceeds the supported integer range",overflow);
+            }
+        });
     }
 }

@@ -24,6 +24,8 @@ public record DatabaseConfig(Path file, int busyTimeoutMillis) {
         String local = environment.get("LOCALAPPDATA");
         Path directory = local != null && !local.isBlank()
                 ? Path.of(local) : Path.of(userHome, ".local", "share");
-        return directory.resolve("Regulon").resolve("regulon.db");
+        // "regulon-v2.db" since 1.2.0: version 1.1.0 (another branch) kept a schema this version cannot open in
+        // regulon.db, so a new file starts clean and leaves that one untouched.
+        return directory.resolve("Regulon").resolve("regulon-v2.db");
     }
 }

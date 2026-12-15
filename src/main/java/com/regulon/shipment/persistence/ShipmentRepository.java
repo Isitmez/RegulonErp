@@ -1,13 +1,17 @@
 package com.regulon.shipment.persistence;
 
-import com.regulon.shipment.domain.*;
+import com.regulon.common.infrastructure.database.Sql;
+import com.regulon.shipment.domain.FinishedStock;
+import com.regulon.shipment.domain.Shipment;
+import com.regulon.shipment.domain.ShipmentItem;
+import com.regulon.shipment.domain.ShipmentStatus;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.*;
+import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** All writes use the application service's transaction connection. */
 public final class ShipmentRepository {
@@ -17,144 +21,163 @@ public final class ShipmentRepository {
             JOIN order_lines l ON l.id=p.order_line_id
             """;
 
-    public long insert(Connection connection, String number, long orderId, long actor) throws SQLException {
-        try (var statement = connection.prepareStatement(
-                "INSERT INTO shipments(shipment_number,order_id,status,created_by) VALUES (?,?,'DRAFT',?)")) {
-            statement.setString(1,number); statement.setLong(2,orderId); statement.setLong(3,actor);
-            statement.executeUpdate(); return lastId(connection);
-        } catch (SQLException failure) { throw translate(failure); }
+    /** Shipment header without items; {@link #find}/{@link #list} attach the items. */
+    private record Head(long id, String number, long orderId, ShipmentStatus status, String operationKey, long createdBy, String createdAt, String postedAt) { }
+
+    // ------------------------------------------------------------------ shipments
+
+    public long insert(Connection c, String number, long orderId, long actor) throws SQLException {
+        return Sql.insert(c, "INSERT INTO shipments(shipment_number, order_id, status, created_by) VALUES (?, ?, 'DRAFT', ?)", number, orderId, actor);
     }
 
-    public Optional<Shipment> find(Connection connection,long id) throws SQLException {
-        try (var statement=connection.prepareStatement("SELECT * FROM shipments WHERE id=?")) {
-            statement.setLong(1,id);
-            try (var result=statement.executeQuery()) {
-                return result.next()?Optional.of(map(connection,result)):Optional.empty();
-            }
-        }
+    public Optional<Shipment> find(Connection c, long id) throws SQLException {
+        var head = Sql.one(c, "SELECT * FROM shipments WHERE id=?", ShipmentRepository::head, id);
+        return head.isEmpty() ? Optional.empty() : Optional.of(withItems(c, head.get()));
     }
 
-    public List<Shipment> list(Connection connection,Long orderId,int limit,int offset) throws SQLException {
-        try (var statement=connection.prepareStatement("SELECT * FROM shipments WHERE (? IS NULL OR order_id=?) ORDER BY id LIMIT ? OFFSET ?")) {
-            if (orderId==null) { statement.setNull(1,java.sql.Types.BIGINT); statement.setNull(2,java.sql.Types.BIGINT); }
-            else { statement.setLong(1,orderId); statement.setLong(2,orderId); }
-            statement.setInt(3,limit); statement.setInt(4,offset);
-            var shipments=new ArrayList<Shipment>();
-            try (var result=statement.executeQuery()) { while(result.next()) shipments.add(map(connection,result)); }
-            return List.copyOf(shipments);
-        }
+    public List<Shipment> list(Connection c, Long orderId, int limit, int offset) throws SQLException {
+        var shipments = new ArrayList<Shipment>();
+        for (var head : Sql.list(c, "SELECT * FROM shipments WHERE (? IS NULL OR order_id=?) ORDER BY id LIMIT ? OFFSET ?",
+                ShipmentRepository::head, orderId, orderId, limit, offset)) shipments.add(withItems(c, head));
+        return List.copyOf(shipments);
     }
 
-    public List<ShipmentItem> items(Connection connection,long shipmentId) throws SQLException {
-        try (var statement=connection.prepareStatement("SELECT * FROM shipment_items WHERE shipment_id=? ORDER BY id")) {
-            statement.setLong(1,shipmentId); var values=new ArrayList<ShipmentItem>();
-            try (var result=statement.executeQuery()) {
-                while(result.next()) values.add(new ShipmentItem(result.getLong("id"),shipmentId,
-                        result.getLong("finished_stock_id"),result.getLong("quantity")));
-            }
-            return List.copyOf(values);
-        }
+    public boolean operationExists(Connection c, String key) throws SQLException {
+        return Sql.exists(c, "SELECT 1 FROM shipments WHERE operation_key=?", key);
     }
 
-    public long insertItem(Connection connection,long shipmentId,long stockId,long quantity) throws SQLException {
-        try (var statement=connection.prepareStatement("INSERT INTO shipment_items(shipment_id,finished_stock_id,quantity) VALUES (?,?,?)")) {
-            statement.setLong(1,shipmentId); statement.setLong(2,stockId); statement.setLong(3,quantity);
-            statement.executeUpdate(); return lastId(connection);
-        } catch (SQLException failure) { throw translate(failure); }
+    public void post(Connection c, long shipmentId, String operationKey) throws SQLException {
+        if (Sql.update(c, "UPDATE shipments SET status='POSTED', operation_key=?, posted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", operationKey, shipmentId) != 1)
+            throw missing("Shipment");
     }
 
-    public void updateItem(Connection connection,long itemId,long quantity) throws SQLException {
-        try (var statement=connection.prepareStatement("UPDATE shipment_items SET quantity=? WHERE id=?")) {
-            statement.setLong(1,quantity); statement.setLong(2,itemId);
-            if(statement.executeUpdate()!=1) throw missing("Shipment item");
-        }
+    public void cancel(Connection c, long shipmentId) throws SQLException {
+        if (Sql.update(c, "UPDATE shipments SET status='CANCELLED' WHERE id=?", shipmentId) != 1) throw missing("Shipment");
     }
 
-    public void removeItem(Connection connection,long itemId) throws SQLException {
-        try (var statement=connection.prepareStatement("DELETE FROM shipment_items WHERE id=?")) {
-            statement.setLong(1,itemId);
-            if(statement.executeUpdate()!=1) throw missing("Shipment item");
-        }
+    // ------------------------------------------------------------------ items
+
+    public List<ShipmentItem> items(Connection c, long shipmentId) throws SQLException {
+        return Sql.list(c, "SELECT * FROM shipment_items WHERE shipment_id=? ORDER BY id",
+                r -> new ShipmentItem(r.getLong("id"), shipmentId, r.getLong("finished_stock_id"), r.getLong("quantity")), shipmentId);
     }
 
-    public Optional<FinishedStock> stock(Connection connection,long stockId) throws SQLException {
-        try (var statement=connection.prepareStatement(STOCK_SELECT+" WHERE f.id=?")) {
-            statement.setLong(1,stockId);
-            try (var result=statement.executeQuery()) { return result.next()?Optional.of(stock(result)):Optional.empty(); }
-        }
+    public long insertItem(Connection c, long shipmentId, long stockId, long quantity) throws SQLException {
+        return Sql.insert(c, "INSERT INTO shipment_items(shipment_id, finished_stock_id, quantity) VALUES (?, ?, ?)", shipmentId, stockId, quantity);
     }
 
-    public List<FinishedStock> availableStock(Connection connection,long orderId,int limit,int offset) throws SQLException {
-        try (var statement=connection.prepareStatement(STOCK_SELECT+
-                " WHERE l.order_id=? AND f.approved_qty>f.shipped_qty ORDER BY f.id LIMIT ? OFFSET ?")) {
-            statement.setLong(1,orderId); statement.setInt(2,limit); statement.setInt(3,offset);
-            var values=new ArrayList<FinishedStock>();
-            try (var result=statement.executeQuery()) { while(result.next()) values.add(stock(result)); }
-            return List.copyOf(values);
-        }
+    public void updateItem(Connection c, long itemId, long quantity) throws SQLException {
+        if (Sql.update(c, "UPDATE shipment_items SET quantity=? WHERE id=?", quantity, itemId) != 1) throw missing("Shipment item");
     }
 
-    public boolean operationExists(Connection connection,String key) throws SQLException {
-        try (var statement=connection.prepareStatement("SELECT 1 FROM shipments WHERE operation_key=?")) {
-            statement.setString(1,key); try(var result=statement.executeQuery()) { return result.next(); }
-        }
+    public void removeItem(Connection c, long itemId) throws SQLException {
+        if (Sql.update(c, "DELETE FROM shipment_items WHERE id=?", itemId) != 1) throw missing("Shipment item");
     }
 
-    public long shippedForOrderLine(Connection connection,long lineId) throws SQLException {
-        try (var statement=connection.prepareStatement("""
-                SELECT coalesce(sum(i.quantity),0) FROM shipment_items i
+    // ------------------------------------------------------------------ finished stock
+
+    public Optional<FinishedStock> stock(Connection c, long stockId) throws SQLException {
+        return Sql.one(c, STOCK_SELECT + " WHERE f.id=?", ShipmentRepository::stock, stockId);
+    }
+
+    public List<FinishedStock> availableStock(Connection c, long orderId, int limit, int offset) throws SQLException {
+        return Sql.list(c, STOCK_SELECT + " WHERE l.order_id=? AND f.approved_qty>f.shipped_qty ORDER BY f.id LIMIT ? OFFSET ?",
+                ShipmentRepository::stock, orderId, limit, offset);
+    }
+
+    // ------------------------------------------------------------------ preparation, packing and overview
+
+    public List<com.regulon.shipment.domain.ShippableStock> shippable(Connection c, long orderId) throws SQLException {
+        return Sql.list(c, """
+                SELECT f.id, p.order_line_id, f.variant_id, v.product_id, pr.code, pr.name, v.sku, v.size, v.color, f.approved_qty - f.shipped_qty AS available,
+                       coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id WHERE i.finished_stock_id=f.id AND s.status='DRAFT'), 0) AS in_drafts,
+                       l.quantity - coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED'
+                            JOIN finished_stock f2 ON f2.id=i.finished_stock_id JOIN production_orders p2 ON p2.id=f2.production_order_id WHERE p2.order_line_id=l.id), 0) AS line_remaining
+                FROM finished_stock f JOIN production_orders p ON p.id=f.production_order_id JOIN order_lines l ON l.id=p.order_line_id
+                JOIN product_variants v ON v.id=f.variant_id JOIN products pr ON pr.id=v.product_id
+                WHERE l.order_id=? AND f.approved_qty>f.shipped_qty ORDER BY pr.code, v.color, f.id""",
+                r -> new com.regulon.shipment.domain.ShippableStock(r.getLong(1), r.getLong(2), r.getLong(3), r.getLong(4), r.getString(5), r.getString(6),
+                        r.getString(7), r.getString(8), r.getString(9), r.getLong("available"), r.getLong("in_drafts"), r.getLong("line_remaining")), orderId);
+    }
+
+    public void savePacking(Connection c, long shipmentId, com.regulon.shipment.domain.Packing p) throws SQLException {
+        Sql.update(c, """
+                INSERT INTO shipment_packing(shipment_id, pieces_per_carton, gross_weight_g, net_weight_g, carrier, tracking) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(shipment_id) DO UPDATE SET pieces_per_carton=excluded.pieces_per_carton, gross_weight_g=excluded.gross_weight_g,
+                    net_weight_g=excluded.net_weight_g, carrier=excluded.carrier, tracking=excluded.tracking""",
+                shipmentId, p.piecesPerCarton(), p.grossWeightG(), p.netWeightG(), p.carrier(), p.tracking());
+    }
+
+    public Optional<com.regulon.shipment.domain.Packing> packing(Connection c, long shipmentId) throws SQLException {
+        return Sql.one(c, "SELECT * FROM shipment_packing WHERE shipment_id=?", r -> new com.regulon.shipment.domain.Packing(r.getInt("pieces_per_carton"),
+                Sql.nullableLong(r, "gross_weight_g"), Sql.nullableLong(r, "net_weight_g"), r.getString("carrier"), r.getString("tracking")), shipmentId);
+    }
+
+    public List<com.regulon.shipment.domain.ShipmentLine> lines(Connection c, long shipmentId) throws SQLException {
+        return Sql.list(c, """
+                SELECT i.id, i.finished_stock_id, p.order_line_id, f.variant_id, v.product_id, pr.code, pr.name, v.sku, v.size, v.color, i.quantity
+                FROM shipment_items i JOIN finished_stock f ON f.id=i.finished_stock_id JOIN production_orders p ON p.id=f.production_order_id
+                JOIN product_variants v ON v.id=f.variant_id JOIN products pr ON pr.id=v.product_id
+                WHERE i.shipment_id=? ORDER BY pr.code, v.color, v.id, i.id""",
+                r -> new com.regulon.shipment.domain.ShipmentLine(r.getLong(1), r.getLong(2), r.getLong(3), r.getLong(4), r.getLong(5), r.getString(6),
+                        r.getString(7), r.getString(8), r.getString(9), r.getString(10), r.getLong(11)), shipmentId);
+    }
+
+    public List<com.regulon.shipment.domain.ShippingOverview.ReadyOrder> readyOrders(Connection c) throws SQLException {
+        return Sql.list(c, """
+                SELECT o.id, o.order_number, o.customer_id, cu.name, sc.due_date,
+                       (SELECT sum(l.quantity) FROM order_lines l WHERE l.order_id=o.id) AS ordered,
+                       coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED' WHERE s.order_id=o.id), 0) AS shipped,
+                       coalesce((SELECT sum(f.approved_qty - f.shipped_qty) FROM finished_stock f JOIN production_orders p ON p.id=f.production_order_id
+                            JOIN order_lines l ON l.id=p.order_line_id WHERE l.order_id=o.id), 0)
+                     - coalesce((SELECT sum(i.quantity) FROM shipment_items i JOIN shipments s ON s.id=i.shipment_id AND s.status='DRAFT' WHERE s.order_id=o.id), 0) AS unassigned
+                FROM customer_orders o JOIN customers cu ON cu.id=o.customer_id LEFT JOIN order_schedule sc ON sc.order_id=o.id
+                WHERE o.status IN ('CONFIRMED','IN_PRODUCTION','PARTIALLY_FULFILLED') AND unassigned>0 ORDER BY sc.due_date IS NULL, sc.due_date, o.id""",
+                r -> new com.regulon.shipment.domain.ShippingOverview.ReadyOrder(r.getLong(1), r.getString(2), r.getLong(3), r.getString(4),
+                        r.getString(5) == null ? null : java.time.LocalDate.parse(r.getString(5)), r.getLong("ordered"), r.getLong("shipped"), r.getLong("unassigned")));
+    }
+
+    public record BoardHead(long id, String orderNumber, String customer, String receiver, String address, String plannedDispatch, String deliveredAt) { }
+
+    public List<BoardHead> boardHeads(Connection c, int limit) throws SQLException {
+        return Sql.list(c, """
+                SELECT s.id, o.order_number, cu.name, d.receiver, d.address, d.planned_dispatch, d.delivered_at
+                FROM shipments s JOIN customer_orders o ON o.id=s.order_id JOIN customers cu ON cu.id=o.customer_id
+                LEFT JOIN shipment_delivery d ON d.shipment_id=s.id ORDER BY s.id DESC LIMIT ?""",
+                r -> new BoardHead(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getString(6), r.getString(7)), limit);
+    }
+
+    public long shippedForOrderLine(Connection c, long lineId) throws SQLException {
+        return Sql.number(c, """
+                SELECT coalesce(sum(i.quantity), 0) FROM shipment_items i
                 JOIN shipments s ON s.id=i.shipment_id AND s.status='POSTED'
                 JOIN finished_stock f ON f.id=i.finished_stock_id
                 JOIN production_orders p ON p.id=f.production_order_id
-                WHERE p.order_line_id=?
-                """)) {
-            statement.setLong(1,lineId); try (var result=statement.executeQuery()) { result.next(); return result.getLong(1); }
-        }
+                WHERE p.order_line_id=?""", lineId);
     }
 
-    public void shipStock(Connection connection,long stockId,long quantity) throws SQLException {
-        try (var statement=connection.prepareStatement("UPDATE finished_stock SET shipped_qty=shipped_qty+? WHERE id=?")) {
-            statement.setLong(1,quantity); statement.setLong(2,stockId);
-            if(statement.executeUpdate()!=1) throw missing("Finished stock");
-        }
+    public void shipStock(Connection c, long stockId, long quantity) throws SQLException {
+        if (Sql.update(c, "UPDATE finished_stock SET shipped_qty=shipped_qty+? WHERE id=?", quantity, stockId) != 1) throw missing("Finished stock");
     }
 
-    public void movement(Connection connection,long shipmentId,long stockId,long quantity,long actor) throws SQLException {
-        try (var statement=connection.prepareStatement("""
-                INSERT INTO finished_goods_movements(operation_key,finished_stock_id,kind,quantity,quantity_delta,actor_user_id)
-                VALUES (?,?,'SHIPMENT',?,?,?)
-                """)) {
-            statement.setString(1,"SHIPMENT:"+shipmentId+":"+stockId); statement.setLong(2,stockId);
-            statement.setLong(3,quantity); statement.setLong(4,-quantity); statement.setLong(5,actor);
-            statement.executeUpdate();
-        } catch (SQLException failure) { throw translate(failure); }
+    public void movement(Connection c, long shipmentId, long stockId, long quantity, long actor) throws SQLException {
+        Sql.update(c, "INSERT INTO finished_goods_movements(operation_key, finished_stock_id, kind, quantity, quantity_delta, actor_user_id) VALUES (?, ?, 'SHIPMENT', ?, ?, ?)",
+                "SHIPMENT:" + shipmentId + ":" + stockId, stockId, quantity, -quantity, actor);
     }
 
-    public void post(Connection connection,long shipmentId,String operationKey) throws SQLException {
-        try (var statement=connection.prepareStatement("""
-                UPDATE shipments SET status='POSTED',operation_key=?,posted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?
-                """)) {
-            statement.setString(1,operationKey); statement.setLong(2,shipmentId);
-            if(statement.executeUpdate()!=1) throw missing("Shipment");
-        } catch (SQLException failure) { throw translate(failure); }
+    // ------------------------------------------------------------------ mapping
+
+    private Shipment withItems(Connection c, Head h) throws SQLException {
+        return new Shipment(h.id(), h.number(), h.orderId(), h.status(), h.operationKey(), h.createdBy(), h.createdAt(), h.postedAt(), items(c, h.id()));
     }
 
-    public void cancel(Connection connection,long shipmentId) throws SQLException {
-        try (var statement=connection.prepareStatement("UPDATE shipments SET status='CANCELLED' WHERE id=?")) {
-            statement.setLong(1,shipmentId); if(statement.executeUpdate()!=1) throw missing("Shipment");
-        }
+    private static Head head(ResultSet r) throws SQLException {
+        return new Head(r.getLong("id"), r.getString("shipment_number"), r.getLong("order_id"), ShipmentStatus.valueOf(r.getString("status")),
+                r.getString("operation_key"), r.getLong("created_by"), r.getString("created_at"), r.getString("posted_at"));
     }
 
-    private Shipment map(Connection connection,ResultSet result) throws SQLException {
-        long id=result.getLong("id");
-        return new Shipment(id,result.getString("shipment_number"),result.getLong("order_id"),
-                ShipmentStatus.valueOf(result.getString("status")),result.getString("operation_key"),
-                result.getLong("created_by"),result.getString("created_at"),result.getString("posted_at"),items(connection,id));
-    }
-
-    private static FinishedStock stock(ResultSet result) throws SQLException {
-        return new FinishedStock(result.getLong("id"),result.getLong("production_order_id"),result.getLong("order_line_id"),
-                result.getLong("order_id"),result.getLong("variant_id"),result.getLong("warehouse_id"),
-                result.getLong("approved_qty"),result.getLong("shipped_qty"));
+    private static FinishedStock stock(ResultSet r) throws SQLException {
+        return new FinishedStock(r.getLong("id"), r.getLong("production_order_id"), r.getLong("order_line_id"), r.getLong("order_id"),
+                r.getLong("variant_id"), r.getLong("warehouse_id"), r.getLong("approved_qty"), r.getLong("shipped_qty"));
     }
 }

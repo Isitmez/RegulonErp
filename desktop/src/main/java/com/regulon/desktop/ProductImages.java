@@ -72,9 +72,8 @@ final class ProductImages {
         return normalized.getParent().resolve("desktop-assets").resolve(normalized.getFileName() + ".images");
     }
 
-    void exportTo(Path targetDatabase) throws IOException {
-        copyDirectory(directory, assetsDirectory(targetDatabase));
-    }
+    /** Copies this workspace's photos beside a backup file so that a restore can bring them back. */
+    void exportTo(Path targetDatabase) throws IOException { copyDirectory(directory, assetsDirectory(targetDatabase)); }
 
     static void copyAssets(Path sourceDatabase, Path targetDatabase) throws IOException {
         copyDirectory(assetsDirectory(sourceDatabase), assetsDirectory(targetDatabase));
@@ -86,9 +85,7 @@ final class ProductImages {
         try (var entries = Files.list(sourceDir)) {
             for (Path entry : entries.toList()) {
                 String name = entry.getFileName().toString();
-                if (Files.isRegularFile(entry) && name.endsWith(".photo")) {
-                    Files.copy(entry, targetDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
-                }
+                if (Files.isRegularFile(entry) && name.endsWith(".photo")) Files.copy(entry, targetDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
             }
         }
     }

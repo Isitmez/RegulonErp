@@ -14,16 +14,6 @@ final class ExportActions {
         var picker=new FileChooser();picker.setTitle("Export "+title);picker.setInitialFileName(title.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","-")+(pdf?".pdf":".xlsx"));
         picker.getExtensionFilters().add(new FileChooser.ExtensionFilter(pdf?"PDF report":"Excel workbook",pdf?"*.pdf":"*.xlsx"));var file=picker.showSaveDialog(app.window());if(file==null)return;
         var snapshot=values.get().stream().map(List::copyOf).toList();
-        app.run(()->{
-            if(pdf){
-                var settings=app.backend().settings().get(app.session());
-                String header=settings.companyName()+" / "+settings.reportHeader()+" ("+title+")";
-                String subtitle=settings.companyContact().isBlank()?"Currency: "+settings.currencyCode():settings.companyContact()+" · Currency: "+settings.currencyCode();
-                ReportExport.pdf(file.toPath(),header,subtitle,snapshot);
-            } else {
-                ReportExport.xlsx(file.toPath(),snapshot);
-            }
-            return true;
-        },ignored->app.showNotice("Report exported: "+file.getName()));
+        app.run(()->{if(pdf)ReportExport.pdf(file.toPath(),snapshot);else ReportExport.xlsx(file.toPath(),snapshot);return true;},ignored->app.showNotice("Report exported: "+file.getName()));
     }
 }

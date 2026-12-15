@@ -35,3 +35,6 @@
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local design backups (not part of the project)
+/_backup/

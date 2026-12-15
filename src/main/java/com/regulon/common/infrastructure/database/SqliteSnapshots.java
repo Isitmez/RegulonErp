@@ -18,6 +18,14 @@ public final class SqliteSnapshots {
     /** Shared guard for creating a new database without unrelated SQLite recovery state. */
     public static Path requireNewDestination(Path destination) { return target(destination); }
 
+    /** A new destination that is also not the source database's main file or one of its recovery file names. */
+    public static Path requireNewDestination(Connection source,Path destination) throws SQLException,IOException {
+        Path target=target(destination);
+        Files.createDirectories(target.getParent());
+        rejectSourceRecoveryDestination(Objects.requireNonNull(source),target);
+        return target;
+    }
+
     public static void requireNoRecoveryFiles(Path destination) {
         Path target=Objects.requireNonNull(destination).toAbsolutePath().normalize();
         for(String suffix:new String[]{"-journal","-wal","-shm"}) {

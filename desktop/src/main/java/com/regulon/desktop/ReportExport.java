@@ -54,15 +54,8 @@ final class ReportExport {
     private static String column(int index){var result=new StringBuilder();for(int n=index+1;n>0;n=(n-1)/26)result.insert(0,(char)('A'+(n-1)%26));return result.toString();}
     private static String escape(String value){String s=Objects.toString(value,"");return s.codePoints().filter(c->c==9||c==10||c==13||(c>=32&&c<=0xD7FF)||(c>=0xE000&&c<=0xFFFD)||(c>=0x10000&&c<=0x10FFFF)).collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");}
     private static void entry(ZipOutputStream zip,String name,String value)throws IOException{zip.putNextEntry(new ZipEntry(name));zip.write(value.getBytes(StandardCharsets.UTF_8));zip.closeEntry();}
-    static void pdf(Path path,List<List<String>> rows)throws IOException {
-        pdf(path,"REGULON / OPERATIONAL REPORT","",rows);
-    }
-    static void pdf(Path path,String headerTitle,String headerSubtitle,List<List<String>> rows)throws IOException {
-        atomic(path,p->writePdf(p,headerTitle,headerSubtitle,rows));
-    }
-    private static void writePdf(Path path,String headerTitle,String headerSubtitle,List<List<String>> rows)throws IOException {
-        String resolvedTitle=(headerTitle==null||headerTitle.isBlank())?"REGULON / OPERATIONAL REPORT":headerTitle.strip();
-        String resolvedSubtitle=headerSubtitle==null?"":headerSubtitle.strip();
+    static void pdf(Path path,List<List<String>> rows)throws IOException {atomic(path,p->writePdf(p,rows));}
+    private static void writePdf(Path path,List<List<String>> rows)throws IOException {
         var pages=new ArrayList<byte[]>();var font=new Font("SansSerif",Font.PLAIN,18);
         var image=new BufferedImage(1684,1190,BufferedImage.TYPE_INT_RGB);var g=image.createGraphics();
         try {
@@ -72,16 +65,28 @@ final class ReportExport {
             int count=Math.max(1,(lines.size()+37)/38);
             for(int page=0;page<count;page++){
                 g.setColor(Color.WHITE);g.fillRect(0,0,1684,1190);g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                g.setColor(new Color(16,29,48));g.setFont(new Font("SansSerif",Font.BOLD,24));g.drawString(resolvedTitle,64,56);
-                if(!resolvedSubtitle.isEmpty()){g.setColor(new Color(80,96,115));g.setFont(new Font("SansSerif",Font.PLAIN,15));g.drawString(resolvedSubtitle,64,78);}
-                g.setColor(new Color(8,127,140));g.fillRect(64,88,1556,3);g.setFont(font);g.setColor(new Color(22,38,60));
+                g.setColor(new Color(16,29,48));g.setFont(new Font("SansSerif",Font.BOLD,26));g.drawString("REGULON / OPERATIONAL REPORT",64,65);
+                g.setColor(new Color(8,127,140));g.fillRect(64,86,1556,3);g.setFont(font);g.setColor(new Color(22,38,60));
                 for(int i=page*38;i<Math.min(lines.size(),(page+1)*38);i++)g.drawString(lines.get(i),64,130+(i-page*38)*26);
                 g.setColor(Color.GRAY);g.setFont(new Font("SansSerif",Font.PLAIN,16));g.drawString("Page "+(page+1)+" / "+count,64,1150);
                 var jpeg=new ByteArrayOutputStream();if(!ImageIO.write(image,"jpeg",jpeg))throw new IOException("JPEG encoder unavailable");pages.add(jpeg.toByteArray());
             }
         }finally{g.dispose();}
+        assemble(path,pages,1684,1190,842,595);
+    }
+
+    /** Writes rendered pages (all the same pixel size) as a PDF of {@code widthPt × heightPt} points per page. */
+    static void pdfImages(Path path,List<BufferedImage> images,int widthPt,int heightPt)throws IOException {
+        if(images.isEmpty())throw new IOException("A PDF needs at least one page");
+        var pages=new ArrayList<byte[]>();
+        for(var image:images){var jpeg=new ByteArrayOutputStream();if(!ImageIO.write(image,"jpeg",jpeg))throw new IOException("JPEG encoder unavailable");pages.add(jpeg.toByteArray());}
+        int w=images.getFirst().getWidth(),h=images.getFirst().getHeight();
+        atomic(path,p->assemble(p,pages,w,h,widthPt,heightPt));
+    }
+
+    private static void assemble(Path path,List<byte[]> pages,int widthPx,int heightPx,int widthPt,int heightPt)throws IOException {
         var objects=new ArrayList<byte[]>();objects.add(ascii("<< /Type /Catalog /Pages 2 0 R >>"));var kids=new StringBuilder();for(int i=0;i<pages.size();i++)kids.append(3+i*3).append(" 0 R ");objects.add(ascii("<< /Type /Pages /Count "+pages.size()+" /Kids ["+kids+"] >>"));
-        for(int i=0;i<pages.size();i++){int pageId=3+i*3;objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Im "+(pageId+2)+" 0 R >> >> /Contents "+(pageId+1)+" 0 R >>"));objects.add(stream("",ascii("q 842 0 0 595 0 0 cm /Im Do Q")));objects.add(stream("/Type /XObject /Subtype /Image /Width 1684 /Height 1190 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",pages.get(i)));}
+        for(int i=0;i<pages.size();i++){int pageId=3+i*3;objects.add(ascii("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+widthPt+" "+heightPt+"] /Resources << /XObject << /Im "+(pageId+2)+" 0 R >> >> /Contents "+(pageId+1)+" 0 R >>"));objects.add(stream("",ascii("q "+widthPt+" 0 0 "+heightPt+" 0 0 cm /Im Do Q")));objects.add(stream("/Type /XObject /Subtype /Image /Width "+widthPx+" /Height "+heightPx+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",pages.get(i)));}
         try(var out=new ByteArrayOutputStream()){out.write(ascii("%PDF-1.4\n"));var offsets=new ArrayList<Integer>();for(int i=0;i<objects.size();i++){offsets.add(out.size());out.write(ascii((i+1)+" 0 obj\n"));out.write(objects.get(i));out.write(ascii("\nendobj\n"));}int xref=out.size();out.write(ascii("xref\n0 "+(objects.size()+1)+"\n0000000000 65535 f \n"));for(int offset:offsets)out.write(ascii(String.format(Locale.ROOT,"%010d 00000 n \n",offset)));out.write(ascii("trailer << /Size "+(objects.size()+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF"));Files.write(path,out.toByteArray());}
     }
     private static byte[] ascii(String s){return s.getBytes(StandardCharsets.US_ASCII);}

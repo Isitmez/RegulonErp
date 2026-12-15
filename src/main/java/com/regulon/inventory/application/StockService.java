@@ -25,8 +25,13 @@ public final class StockService {
     }
 
     public StockLot receipt(Session session,String key,long material,long warehouse,String lot,String roll,long quantity) {
+        return receipt(session,key,material,warehouse,lot,roll,quantity,null);
+    }
+
+    /** Manual receipt with an optional shade (see {@link StockPosting#receipt(java.sql.Connection,long,String,long,long,String,String,long,String)}). */
+    public StockLot receipt(Session session,String key,long material,long warehouse,String lot,String roll,long quantity,String shade) {
         return transactions.inTransaction(c->{long actor=authorization.require(c,session,Permission.MANAGE_INVENTORY);
-            long lotId=posting.receipt(c,actor,key,material,warehouse,lot,roll,quantity);
+            long lotId=posting.receipt(c,actor,key,material,warehouse,lot,roll,quantity,shade);
             return repository.findLot(c,lotId).orElseThrow(()->missing("Stock lot"));});
     }
 

@@ -1,5 +1,7 @@
 package com.regulon.common.infrastructure.database;
 
+import com.regulon.common.domain.ErrorCode;
+import com.regulon.common.domain.RegulonException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -55,10 +57,20 @@ public final class MigrationRunner {
                 load(6, "extended_operations", "/db/migration/V006__extended_operations.sql"),
                 load(7, "returns_subcontract", "/db/migration/V007__returns_subcontract.sql"),
                 load(8, "workflow_completion", "/db/migration/V008__workflow_completion.sql"),
-                load(9, "mrp_purchase_links", "/db/migration/V009__mrp_purchase_links.sql"),
-                load(10, "system_settings", "/db/migration/V010__system_settings.sql"),
-                load(11, "sales_pricing_invoicing_ledger", "/db/migration/V011__sales_pricing_invoicing_ledger.sql"),
-                load(12, "capacity_and_scheduling", "/db/migration/V012__capacity_and_scheduling.sql"));
+                load(9, "textile_master_data", "/db/migration/V009__textile_master_data.sql"),
+                load(10, "commercial_data", "/db/migration/V010__commercial_data.sql"),
+                load(11, "sewing_operations", "/db/migration/V011__sewing_operations.sql"),
+                load(12, "production_planning", "/db/migration/V012__production_planning.sql"),
+                load(13, "quality_defects", "/db/migration/V013__quality_defects.sql"),
+                load(14, "shipment_packing", "/db/migration/V014__shipment_packing.sql"),
+                load(15, "purchase_dates", "/db/migration/V015__purchase_dates.sql"),
+                load(16, "cutting_lays", "/db/migration/V016__cutting_lays.sql"),
+                load(17, "sewing_lines", "/db/migration/V017__sewing_lines.sql"),
+                load(18, "stock_counts", "/db/migration/V018__stock_counts.sql"),
+                load(19, "transfer_cancellation", "/db/migration/V019__transfer_cancellation.sql"),
+                load(20, "lot_shades", "/db/migration/V020__lot_shades.sql"),
+                load(21, "invoices_and_accounts", "/db/migration/V021__invoices_and_accounts.sql"),
+                load(22, "shop_floor_bundles", "/db/migration/V022__shop_floor_bundles.sql"));
     }
 
     /** Read-only compatibility check for backup/restore; never creates history or migrates a source. */
@@ -66,7 +78,7 @@ public final class MigrationRunner {
         var migrations=bundledMigrations();
         var applied=history(connection);
         validateApplied(applied,migrations);
-        if(applied.size()!=migrations.size()) throw new SQLException("Backup schema must match this application version");
+        if(applied.size()!=migrations.size()) throw incompatible("This backup was made by an older version of Regulon. Restore it with that version, or upgrade it there first and take a new backup");
         SchemaIntegrity.verify(connection);
     }
 
@@ -112,16 +124,19 @@ public final class MigrationRunner {
         LOG.info("Database schema verified at version {}", migrations.size());
     }
 
+    /** A clear, user-facing refusal: the file is intact but belongs to another application version. */
+    private static RegulonException incompatible(String message) { return new RegulonException(ErrorCode.BUSINESS_RULE, message); }
+
     private static void validateApplied(Map<Integer,String[]> applied,List<Migration> migrations) throws SQLException {
         int expected=1;
         for(int version:applied.keySet().stream().sorted().toList()) {
             if(version!=expected++ || version>migrations.size()) {
-                throw new SQLException("Database migration history is incompatible with this application");
+                throw incompatible("This database was made by a newer or a different version of Regulon and cannot be opened by this one");
             }
             var migration=migrations.get(version-1);
             var recorded=applied.get(version);
             if(!migration.description().equals(recorded[0]) || !migration.checksum().equals(recorded[1])) {
-                throw new SQLException("Applied migration has changed: "+version);
+                throw incompatible("This database was made by a different version of Regulon (data structure step "+version+" differs) and cannot be opened by this one");
             }
         }
     }

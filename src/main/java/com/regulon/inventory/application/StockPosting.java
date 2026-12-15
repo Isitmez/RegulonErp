@@ -18,22 +18,57 @@ public final class StockPosting {
 
     public long receipt(Connection c,long actor,String operationKey,long materialId,long warehouseId,
                         String lotCode,String rollCode,long quantity) throws SQLException {
+        return receipt(c,actor,operationKey,materialId,warehouseId,lotCode,rollCode,quantity,null);
+    }
+
+    /**
+     * Receipt with an optional shade (stored upper-case). A new lot keeps the shade for good; an existing lot accepts the
+     * same shade or no shade, and refuses a different shade or a shade for a lot that was received without one.
+     */
+    public long receipt(Connection c,long actor,String operationKey,long materialId,long warehouseId,
+                        String lotCode,String rollCode,long quantity,String shade) throws SQLException {
         String key=key(c,operationKey);
         id(actor); id(materialId); id(warehouseId);
         lotCode=text(lotCode,"Lot code");
         rollCode=rollCode==null||rollCode.isBlank()?"":text(rollCode,"Roll code");
+        shade=shade(shade);
         forUnit(quantity,repository.materialUnit(c,materialId).orElseThrow(()->missing("Material")));
         if(!repository.warehouseExists(c,warehouseId)) throw missing("Warehouse");
         if(Math.addExact(repository.balance(c,materialId,warehouseId).physicalQuantity(),quantity)>MAXIMUM) {
             throw rule("Material warehouse stock exceeds supported maximum");
         }
         StockLot lot=repository.findLot(c,materialId,warehouseId,lotCode,rollCode).orElse(null);
-        if(lot==null) lot=repository.createLot(c,materialId,warehouseId,lotCode,rollCode);
+        if(lot==null) {
+            lot=repository.createLot(c,materialId,warehouseId,lotCode,rollCode);
+            if(!shade.isEmpty()) repository.insertShade(c,lot.id(),shade,actor);
+        } else {
+            checkShade(lot,shade);
+        }
         long physical=Math.addExact(lot.physicalQuantity(),quantity);
         if(physical>MAXIMUM) throw rule("Stock lot quantity exceeds supported maximum");
         repository.setBalance(c,lot.id(),physical,lot.reservedQuantity());
         repository.movement(c,key,lot.id(),"RECEIPT",quantity,quantity,0,null,actor);
         return lot.id();
+    }
+
+    /** Refuses a shade that clashes with the same lot and roll already held in the warehouse; no-op when the lot does not exist yet. */
+    public void checkShade(Connection c,long materialId,long warehouseId,String lotCode,String rollCode,String shade) throws SQLException {
+        StockLot lot=repository.findLot(c,materialId,warehouseId,lotCode,rollCode==null?"":rollCode).orElse(null);
+        if(lot!=null) checkShade(lot,shade(shade));
+    }
+
+    private static void checkShade(StockLot lot,String shade) {
+        if(shade.isEmpty()) return;
+        if(lot.shade().isEmpty()) throw rule("Lot "+lot.lotCode()+" was already received without a shade");
+        if(!lot.shade().equalsIgnoreCase(shade)) throw rule("Lot "+lot.lotCode()+" was already received with shade "+lot.shade());
+    }
+
+    /** "" for no shade, otherwise the trimmed upper-case shade of 1 to 40 characters. */
+    static String shade(String shade) {
+        if(shade==null||shade.isBlank()) return "";
+        String value=text(shade,"Shade").toUpperCase(java.util.Locale.ROOT);
+        if(value.length()>40) throw new RegulonException(ErrorCode.INVALID_INPUT,"Shade must contain 1 to 40 characters");
+        return value;
     }
 
     public StockLot consume(Connection c,long actor,String operationKey,long lotId,long quantity) throws SQLException {
@@ -42,6 +77,27 @@ public final class StockPosting {
         if(lot.availableQuantity()<quantity) throw rule("Insufficient available stock");
         repository.setBalance(c,lotId,lot.physicalQuantity()-quantity,lot.reservedQuantity());
         repository.movement(c,key,lotId,"CONSUMPTION",quantity,-quantity,0,null,actor);
+        return repository.findLot(c,lotId).orElseThrow(()->missing("Stock lot"));
+    }
+
+    /**
+     * Corrects a lot by {@code delta} (thousandths, positive or negative) after a stock count: a RECEIPT or CONSUMPTION
+     * movement under the given key. Stock that is reserved cannot be counted away.
+     */
+    public StockLot adjust(Connection c,long actor,String operationKey,long lotId,long delta) throws SQLException {
+        if(delta==0) throw new RegulonException(ErrorCode.INVALID_INPUT,"An adjustment needs a difference");
+        String key=key(c,operationKey);
+        StockLot lot=lot(c,lotId,Math.abs(delta));
+        if(delta>0) {
+            long physical=Math.addExact(lot.physicalQuantity(),delta);
+            if(physical>MAXIMUM) throw rule("Stock lot quantity exceeds supported maximum");
+            repository.setBalance(c,lotId,physical,lot.reservedQuantity());
+            repository.movement(c,key,lotId,"RECEIPT",delta,delta,0,null,actor);
+        } else {
+            if(lot.availableQuantity()<-delta) throw rule("Lot "+lot.lotCode()+(lot.rollCode().isEmpty()?"":" / "+lot.rollCode())+": the counted quantity is below what is reserved");
+            repository.setBalance(c,lotId,lot.physicalQuantity()+delta,lot.reservedQuantity());
+            repository.movement(c,key,lotId,"CONSUMPTION",-delta,delta,0,null,actor);
+        }
         return repository.findLot(c,lotId).orElseThrow(()->missing("Stock lot"));
     }
 

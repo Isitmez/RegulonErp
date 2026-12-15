@@ -1,8 +1,6 @@
 package com.regulon.desktop;
 
 import com.regulon.Backend;
-import com.regulon.accounting.domain.LinePricing;
-import com.regulon.accounting.domain.OrderProfitability;
 import com.regulon.costing.domain.OrderCostSummary;
 import com.regulon.orders.domain.CustomerOrder;
 import com.regulon.orders.domain.OrderHistory;
@@ -26,18 +24,26 @@ public final class DesktopQueries {
     public DesktopQueries(Backend backend) { this.backend = Objects.requireNonNull(backend); }
 
     public record OrderRow(CustomerOrder order, String customer) { }
-    public record Workspace(List<OrderRow> orders, long products, long activeOrders, long productions, long warehouses) { }
+    public record Workspace(List<OrderRow> orders, long products, long activeOrders, long productions, long warehouses,
+                            List<ProductionOverview> overviews, List<com.regulon.activity.domain.ActivityEvent> activity) {
+        public Workspace { overviews = List.copyOf(overviews); activity = List.copyOf(activity); }
+    }
     public Workspace workspace(Session session) {
         var orders = new ArrayList<OrderRow>();
         for (var order : all((l, o) -> backend.orders().search(session, null, null, null, l, o)))
             orders.add(new OrderRow(order, backend.customers().get(session, order.customerId()).name()));
         long active = orders.stream().filter(r -> r.order().status() != OrderStatus.CANCELLED && r.order().status() != OrderStatus.FULFILLED).count();
+        var productionOrders = all((l, o) -> backend.production().list(session, l, o));
+        var overviews = new ArrayList<ProductionOverview>();
+        for (var production : productionOrders) overviews.add(backend.reports().productionOverview(session, production.id()));
+        List<com.regulon.activity.domain.ActivityEvent> activity;
+        try { activity = backend.history().list(session, null, null, 8, 0); }
+        catch (RuntimeException notPermitted) { activity = List.of(); } // the feed is optional for roles without history access
         return new Workspace(List.copyOf(orders), all((l, o) -> backend.products().list(session, l, o)).size(), active,
-                all((l, o) -> backend.production().list(session, l, o)).size(), all((l, o) -> backend.warehouses().list(session, l, o)).size());
+                productionOrders.size(), all((l, o) -> backend.warehouses().list(session, l, o)).size(), overviews, activity);
     }
-    public record LineRow(OrderFulfillmentLine line, long productId, String productCode, String product, String variant, LinePricing pricing) { }
+    public record LineRow(OrderFulfillmentLine line, long productId, String productCode, String product, String variant) { }
     public record OrderDetail(OrderRow row, List<LineRow> lines, OrderCostSummary costs,
-                              OrderProfitability profitability,
                               List<Shipment> shipments, List<OrderHistory> history,
                               List<ProductionRow> productions, List<FabricTrace> traces, java.util.Map<Long, MaterialUnit> units) {
         public OrderDetail {
@@ -56,12 +62,8 @@ public final class DesktopQueries {
     public record ProductionRow(ProductionOrder order, ProductionOverview overview) { }
 
     public List<OrderRow> orders(Session session, String term, OrderStatus status, int offset) {
-        return orders(session, term, null, status, offset);
-    }
-
-    public List<OrderRow> orders(Session session, String term, Long customerId, OrderStatus status, int offset) {
         var rows = new ArrayList<OrderRow>();
-        for (var order : backend.orders().search(session, term, customerId, status, PAGE_SIZE, offset)) {
+        for (var order : backend.orders().search(session, term, null, status, PAGE_SIZE, offset)) {
             rows.add(new OrderRow(order, backend.customers().get(session, order.customerId()).name()));
         }
         return List.copyOf(rows);
@@ -69,7 +71,6 @@ public final class DesktopQueries {
 
     public OrderDetail detail(Session session, long orderId) {
         var order = backend.orders().get(session, orderId);
-        var linePricings = backend.accounting().orderLinePricings(session, orderId);
         var lines = new ArrayList<LineRow>();
         // Fetch all pages: the totals must not silently omit the 101st variant.
         for (int offset = 0;; offset += 500) {
@@ -77,8 +78,7 @@ public final class DesktopQueries {
             for (var line : page) {
                 var variant = backend.products().getVariant(session, line.variantId());
                 var product = backend.products().get(session, variant.productId());
-                lines.add(new LineRow(line, product.id(), product.code(), product.name(),
-                        variant.color() + " / " + variant.size(), linePricings.get(line.orderLineId())));
+                lines.add(new LineRow(line, product.id(), product.code(), product.name(), variant.color() + " / " + variant.size()));
             }
             if (page.size() < 500) break;
         }
@@ -99,9 +99,8 @@ public final class DesktopQueries {
         var units = new java.util.HashMap<Long, MaterialUnit>();
         for (var trace : traces) if (!units.containsKey(trace.materialId())) units.put(trace.materialId(), backend.materials().get(session, trace.materialId()).unit());
         return new OrderDetail(new OrderRow(order, backend.customers().get(session, order.customerId()).name()),
-                lines, backend.costing().orderSummary(session, orderId),
-                backend.accounting().orderProfitability(session, orderId),
-                shipments, backend.orders().history(session, orderId), productions, traces, units);
+                lines, backend.costing().orderSummary(session, orderId), shipments,
+                backend.orders().history(session, orderId), productions, traces, units);
     }
 
     public List<ProductionRow> productions(Session session, int offset) {
