@@ -28,7 +28,7 @@ Proje kökünde PowerShell ile:
 .\start-desktop.ps1
 ```
 
-JDK 21 ve Maven gerekir. Betik varsa projedeki taşınabilir JDK 21'i kullanır, yoksa `JAVA_HOME` gerekir. Backend paketini yerel Maven deposuna kurup OpenJFX eklentisiyle arayüzü başlatır. İlk bağımlılık indirmeleri internet gerektirir. Betik her açılışta testleri tekrar çalıştırmaz.
+JDK 21 ve Maven gerekir. Betik varsa projedeki taşınabilir JDK 21'i kullanır, yoksa `JAVA_HOME` gerekir. Yerel PostgreSQL'i Docker ile başlatır; Docker yoksa veya kapalıysa uyarı verip devam eder. Backend paketini yerel Maven deposuna kurup OpenJFX eklentisiyle arayüzü başlatır. İlk bağımlılık indirmeleri internet gerektirir. Betik her açılışta testleri tekrar çalıştırmaz.
 
 Kod güncellendiğinde açık eski pencere kendiliğinden yenilenmez; kapatıp bu komutla yeniden başlatın.
 
@@ -42,7 +42,9 @@ Varsayılan çalışma alanı PostgreSQL'deki `regulon` şemasıdır; örnek sis
 .\start-desktop.ps1 -Database 'calisma_alani'
 ```
 
-Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınca eski ortam değerini geri yükler. Giriş yapılana kadar veritabanı açılmaz. Mevcut çalışma verileri demo oluştururken değiştirilmez. Başarısız bir demo dosyası tanı için kalabilir; tekrar deneme yeni dosya kullanır.
+**Sunucu seçimi:** Giriş ekranındaki **Server…** başka bir bilgisayardaki PostgreSQL sunucusunu kaydeder (adres, port, veritabanı, kullanıcı, parola); ayar yalnızca bağlantı kurulursa saklanır. Öncelik sırası: `REGULON_DB_URL` ortam değişkeni, Server… ile kaydedilen sunucu, bu bilgisayar (`localhost:5433/regulon`, `regulon`/`regulon`). Sunucu laptopun hazırlanması: [kök README](../README.md#bir-laptopu-sunucu-yapmak).
+
+Betik çalışma alanının adını alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınca eski ortam değerini geri yükler. Giriş yapılana kadar veritabanı açılmaz. Mevcut çalışma verileri demo oluştururken değiştirilmez. Başarısız bir demonun şeması tanı için kalabilir; tekrar deneme yeni şema kullanır.
 
 ## Ekranlar ve işlemler
 
@@ -83,9 +85,9 @@ Menü ve işlem kontrolleri oturum izinlerine göre sunulur. Yönetim menüsü y
 
 Demo tişörtü için [örnek ürün görseli](src/main/resources/com/regulon/desktop/images/sample-tshirt.png) paketlenmiştir; bu görsel gerçek ürün fotoğrafı iddiası taşımaz. Diğer ürünlerde görsel yoksa bu durum gösterilir.
 
-Kendi fotoğrafınızı eklemek için **Ürünler → ürünü seç → Ürünü / fotoğrafı düzenle** yolunu kullanın. PNG/JPEG, en fazla 10 MB ve 4096 × 4096 piksel kabul edilir. Hatalı dosya geçerli fotoğrafın yerine yazılmaz. Görseller seçili veritabanının yanında `desktop-assets/<veritabanı dosyası>.images/<ürün kimliği>.photo` altında tutulur; farklı çalışma alanlarının fotoğrafları ayrıdır. Ürün kimlikleri uygulama tarafından yönetilir.
+Kendi fotoğrafınızı eklemek için **Ürünler → ürünü seç → Ürünü / fotoğrafı düzenle** yolunu kullanın. PNG/JPEG, en fazla 10 MB ve 4096 × 4096 piksel kabul edilir. Hatalı dosya geçerli fotoğrafın yerine yazılmaz. Farklı çalışma alanlarının fotoğrafları ayrıdır. Ürün kimlikleri uygulama tarafından yönetilir.
 
-Fotoğraflar backend ürün şemasına eklenmemiş yerel yan dosyalardır. Fotoğraflar `%LOCALAPPDATA%\Regulon\desktop-assets\<şema>.images` altındadır; şifreli yedek bu dosyaları içermez, yedek alınırken yedek dosyasının yanındaki `desktop-assets` klasörüne kopyalanır ve geri yüklemede oradan geri alınır. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
+Fotoğraflar veritabanında değil, eklendikleri bilgisayarda `%LOCALAPPDATA%\Regulon\desktop-assets\<şema>.images\<ürün kimliği>.photo` olarak durur (başka bir sunucuda klasör adına sunucu adresi de eklenir); aynı sunucuya bağlanan diğer bilgisayarlarda görünmez. Şifreli yedek bu dosyaları içermez; yedek alınırken yedek dosyasının yanındaki `desktop-assets` klasörüne kopyalanır ve geri yüklemede oradan geri alınır. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
 
 ## Mimari ve sınırlar
 
@@ -93,7 +95,7 @@ Fotoğraflar backend ürün şemasına eklenmemiş yerel yan dosyalardır. Foto�
 
 Miktarlar binde birlik tam sayılardan, para kuruştan kayıpsız çevrilir. Formlarda binlik ayırıcı kullanılmaz; miktarlar en fazla üç, para iki ondalık basamak kabul eder. Kumaş kartları yalnızca metre birimli tüketimleri toplar. Maliyet kaydı yokluğu sıfır maliyet sayılmaz. Tarih/saatler TSİ olarak biçimlendirilir.
 
-Veritabanı PostgreSQL'dir; her geliştirici kendi Docker sunucusunu kullanır. Bu çalışma çok bilgisayarlı ortak kullanım, web sunucusu veya tanıtım sitesi eklemez. İade/düzeltme, alıcıya teslim takibi ve fason entegrasyonu güncel iş akışları belgesinde açıklanır. Otomatik çizelgeleme, muhasebe, genel sistem ayarları ve satış siparişine doğrudan bağlı satın alma ilişkisi kapsam dışıdır. Yedekten geri dönüş giriş ekranından, her zaman yeni bir çalışma alanına (şemaya) yapılır. Henüz Windows kurulum paketi veya bağımsız yürütülebilir JAR üretilmez.
+Veritabanı PostgreSQL'dir; sunucu bu bilgisayarda veya ağdaki başka bir bilgisayarda olabilir. Bağlantılar havuzdan (HikariCP) alınır. Aynı çalışma alanındaki işlemler sırayla yapılır: başka bir pencere veya bilgisayar kayıt yaparken en fazla yaklaşık 10 saniye beklenir, sonra hiçbir şey kaydedilmeden "try again" mesajı gösterilir. Web sunucusu veya tanıtım sitesi yoktur. İade/düzeltme, alıcıya teslim takibi ve fason entegrasyonu güncel iş akışları belgesinde açıklanır. Otomatik çizelgeleme, muhasebe, genel sistem ayarları ve satış siparişine doğrudan bağlı satın alma ilişkisi kapsam dışıdır. Yedekten geri dönüş giriş ekranından, her zaman yeni bir çalışma alanına (şemaya) yapılır. Windows kurulum dosyası `package-desktop.ps1` ile üretilir; veritabanı içermez, erişilebilir bir PostgreSQL sunucusu gerekir. Bağımsız yürütülebilir JAR üretilmez.
 
 ## Derleme
 

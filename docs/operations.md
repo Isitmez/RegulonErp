@@ -1,6 +1,20 @@
-# Backup and restore
+# Database server, backup and restore
 
 Setup: [README](../README.md). Current features: [completed workflows](completed-workflows.md).
+
+## Database server
+
+The application connects to the first of these that is set:
+
+1. `REGULON_DB_URL`, with `REGULON_DB_USER` and `REGULON_DB_PASSWORD` (environment variables);
+2. the server saved with **Server…** on the sign-in screen (saved only after a successful connection);
+3. this computer: `localhost:5433/regulon`, user and password `regulon`, as in `docker-compose.yml`.
+
+The Docker server accepts connections only from its own computer. `REGULON_DB_BIND=0.0.0.0` in `.env` opens port 5433 to the network; change the password first. Steps, firewall rule and how to undo them: [README](../README.md#bir-laptopu-sunucu-yapmak). `POSTGRES_PASSWORD` only applies when the data volume is created, so an existing server's password is changed with `ALTER USER`.
+
+Without Docker, `setup-postgres.ps1` prepares a PostgreSQL 16 or newer installed on Windows (automatic service start, `regulon` user and database). It normally listens on port 5432 and must be chosen with **Server…**, because the default stays `localhost:5433`; steps, moving data from Docker and undoing it: [README](../README.md#docker-olmadan-çalıştırmak).
+
+Connections are pooled (HikariCP). Transactions in one workspace run one at a time; if another window or computer holds the workspace for more than about 10 seconds, the waiting operation stops without saving anything and asks the user to try again.
 
 ## Consistent backup
 
@@ -27,4 +41,4 @@ Backend backend = Backend.initialize(restored);
 
 The backup is decrypted first, so a wrong password or damaged file is refused before anything is created. Then the new schema is created and migrated, the backup's schema version and migration history are compared with this version's, and the rows are loaded in one transaction: business-rule triggers are paused while historical rows are inserted (they passed those rules when first written), foreign keys, checks and unique constraints stay enforced, and identity counters continue after the largest restored id. If anything fails, the new schema is dropped again. Backups from an older or newer schema version, and backups from the earlier SQLite versions of Regulon (`.db` files), are refused with a clear message.
 
-Product photos are stored separately under `%LOCALAPPDATA%\Regulon\desktop-assets\<workspace>.images`. The desktop backup copies them beside the backup file and the desktop restore copies them back; when moving a workspace by hand, copy that folder as well.
+Product photos are stored separately, on the computer where they were added, under `%LOCALAPPDATA%\Regulon\desktop-assets\<workspace>.images` (for another server, its address is part of the folder name). A backup therefore holds everyone's records but only the photos of the computer that creates it. The desktop backup copies them beside the backup file and the desktop restore copies them back; when moving a workspace by hand, copy that folder as well.

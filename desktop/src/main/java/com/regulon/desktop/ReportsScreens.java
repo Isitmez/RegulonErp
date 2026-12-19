@@ -49,6 +49,8 @@ final class ReportsScreens {
         tabs = new TabPane(); tabs.getStyleClass().add("report-tabs");
         for (var name : List.of("Sales", "Production & delivery", "Inventory", "Costs", "Traceability")) {
             var body = new VBox(20); body.setStyle("-fx-padding: 18 0 0 0;");
+            // The tab pane keeps the height of the "Loading…" line otherwise, and the loaded report stays cut off.
+            body.getChildren().addListener((javafx.beans.Observable o) -> javafx.application.Platform.runLater(tabs::requestLayout));
             bodies.put(name, body); tabs.getTabs().add(tab(name, body));
         }
         tabs.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> { if (b != null) load(b.getText()); });

@@ -1,5 +1,7 @@
 package com.regulon.common.infrastructure.database;
 
+import com.regulon.common.domain.ErrorCode;
+import com.regulon.common.domain.RegulonException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
@@ -25,7 +27,8 @@ public final class TransactionManager {
         try (Connection connection = connections.open()) {
             connection.setAutoCommit(false);
             // One workspace transaction at a time, like SQLite's BEGIN IMMEDIATE: a check-then-write (stock left in a
-            // lot, an order already invoiced) can never interleave with another window's write.
+            // lot, an order already invoiced) can never interleave with another window's write. The session's
+            // lock_timeout (PostgresConnectionFactory) bounds the wait.
             try (var lock = connection.createStatement()) {
                 lock.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()))");
             }
@@ -46,6 +49,10 @@ public final class TransactionManager {
             String state = e.getSQLState();
             if (state != null && (state.startsWith("08") || state.equals("28P01") || state.equals("3D000"))) {
                 throw new DatabaseException(e.getMessage(), e); // Already explains how to reach the server.
+            }
+            if (PostgresConnectionFactory.LOCK_TIMEOUT.equals(state)) { // Not DATABASE: the UI hides that code's message.
+                throw new RegulonException(ErrorCode.BUSINESS_RULE,
+                        "Another Regulon window or computer is saving right now. Please try again in a moment.", e);
             }
             throw new DatabaseException("Database transaction failed", e);
         } finally {
