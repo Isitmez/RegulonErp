@@ -1,5 +1,6 @@
 package com.regulon.desktop;
 
+import com.regulon.Workspace;
 import com.regulon.Backend;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
@@ -45,7 +46,9 @@ public final class RegulonDesktop extends Application {
     private StackPane root;
     private Label message;
     private BorderPane shell;
-    private Backend backend;
+    private Workspace backend;
+    private java.net.URI server;
+    boolean central() { return server != null; }
     private DesktopQueries queries;
     private Session session;
     private DatabaseConfig config;
@@ -114,6 +117,8 @@ public final class RegulonDesktop extends Application {
     public static void main(String[] args) { launch(args); }
 
     @Override public void start(Stage stage) {
+        String address = System.getenv("REGULON_SERVER_URL");
+        if (address != null && !address.isBlank()) server = java.net.URI.create(address.strip());
         var database = getParameters().getNamed().getOrDefault("database", System.getenv().getOrDefault("REGULON_DATABASE", ""));
         open(stage, database.isBlank() ? DatabaseConfig.defaultConfig() : DatabaseConfig.forSchema(database.strip()));
     }
@@ -180,8 +185,8 @@ public final class RegulonDesktop extends Application {
             Callable<LoginResult> work = () -> {
                 try {
                     if (example) ErpDemo.run(selected, secret);
-                    var connected = Backend.initialize(selected);
-                    if (create) connected.auth().bootstrapAdmin(account, secret);
+                    Workspace connected = central() ? com.regulon.central.RemoteWorkspace.connect(server) : Backend.initialize(selected);
+                    if (create && !central()) ((Backend) connected).auth().bootstrapAdmin(account, secret);
                     var active = connected.auth().authenticate(account, secret);
                     return new LoginResult(connected, active, selected, account, example || demo, connected.auth().permissions(active));
                 } finally { Arrays.fill(secret, '\0'); }
@@ -226,6 +231,13 @@ public final class RegulonDesktop extends Application {
         var workspaceSpace = new Region(); HBox.setHgrow(workspaceSpace, Priority.ALWAYS);
         var workspaceBar = new HBox(10, location, workspaceSpace, restore); workspaceBar.setAlignment(Pos.CENTER_LEFT);
         var tabs = SegmentedSlider.create(new HBox(4, signIn, setup, sample), modes);
+        if (central()) {
+            location.setText(server.getHost());
+            location.setTooltip(new Tooltip(server.toString()));
+            tabs.setVisible(false); tabs.setManaged(false);
+            restore.setVisible(false); restore.setManaged(false);
+            hint.setText("Use the account provided by your administrator.");
+        }
         var form = new VBox(16, label("SIGN IN TO YOUR WORKSPACE", "eyebrow"), title, subtitle, tabs,
                 field("Username", user), field("Password", password), repeatSlot, hint, submit, message, workspaceBar);
         form.setMaxWidth(540); form.setMaxHeight(Region.USE_PREF_SIZE); form.setPadding(new Insets(32, 40, 32, 40));
@@ -275,17 +287,17 @@ public final class RegulonDesktop extends Application {
         return Boolean.getBoolean("regulon.skipIntro") || env.equals("1") || env.equalsIgnoreCase("true");
     }
 
-    private record LoginResult(Backend backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }
+    private record LoginResult(Workspace backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }
 
     /** Takes over a signed-in session (FX thread); the shell is opened separately. */
     private void adopt(LoginResult result) {
         backend = result.backend(); session = result.session(); config = result.config();
         username = result.username(); demo = result.demo(); queries = new DesktopQueries(backend); permissions = result.permissions();
-        images = new ProductImages(config); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
+        images = central() ? new ProductImages(backend.products(), session) : new ProductImages(config); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
     }
 
     /** Dev tools (screenshot/video tours): adopt an already authenticated session and open the shell without the entrance. */
-    void signIn(Backend backend, Session session, DatabaseConfig config, String username, boolean demo) {
+    void signIn(Workspace backend, Session session, DatabaseConfig config, String username, boolean demo) {
         adopt(new LoginResult(backend, session, config, username, demo, backend.auth().permissions(session)));
         openShell(false);
     }
@@ -302,7 +314,7 @@ public final class RegulonDesktop extends Application {
             var body = new VBox(2);
             for (int i = 1; i < group.length; i++) {
                 String name = group[i];
-                if (name.equals("Administration") && !permissions.contains(Permission.MANAGE_USERS)) continue;
+                if (!canOpen(name)) continue;
                 var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(11);
                 item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; case "Invoices & Accounts" -> "nav-accounts"; case "Shop Floor" -> "nav-shopfloor"; default -> "nav-" + ModuleScreens.key(name); });
                 body.getChildren().add(item); navigation.add(item);
@@ -325,7 +337,7 @@ public final class RegulonDesktop extends Application {
         rail = new NavIndicator(items);
         var navScroll = new ScrollPane(rail); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
         var signOut = button("Sign out", "nav-button", this::logout); signOut.setGraphic(Icons.of("Sign out")); signOut.setGraphicTextGap(11); signOut.setMaxWidth(Double.MAX_VALUE);
-        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
+        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : central() ? "SHARED WORKSPACE" : "LOCAL WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
         nav.getChildren().addAll(navScroll, new Separator(), workspaceTag, signOut);
         shell.setLeft(nav);
         // Top bar: greeting, command palette trigger (Ctrl+K), theme switch and account.
@@ -396,7 +408,12 @@ public final class RegulonDesktop extends Application {
         }
     }
 
+    private boolean canOpen(String name) {
+        return !name.equals("Administration") || can(Permission.MANAGE_USERS);
+    }
+
     void navigate(String name) {
+        if (!canOpen(name)) return;
         section = name; viewVersion++; message.setText("");
         markActive(name);
         switch (name) {
@@ -696,7 +713,7 @@ public final class RegulonDesktop extends Application {
         return table;
     }
 
-    Backend backend() { return backend; }
+    Workspace backend() { return backend; }
     DesktopQueries queries() { return queries; }
     ProductCatalog catalog() { return catalog; }
     ModuleScreens modules() { return modules; }

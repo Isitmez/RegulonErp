@@ -7,9 +7,9 @@ services:
     environment:
       POSTGRES_DB: regulon
       POSTGRES_USER: regulon
-      POSTGRES_PASSWORD: regulon
+      POSTGRES_PASSWORD: ${REGULON_DB_PASSWORD:-regulon}
     ports:
-      - "5433:5432"   # 5433 on this computer: a locally installed PostgreSQL often already uses 5432
+      - "127.0.0.1:5433:5432"   # 5433 on this computer: a locally installed PostgreSQL often already uses 5432
     volumes:
       - regulon-data:/var/lib/postgresql/data
     healthcheck:

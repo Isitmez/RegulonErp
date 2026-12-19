@@ -40,7 +40,7 @@ final class Display {
         return switch (unit) { case METER -> "Meters"; case PIECE -> "Pieces"; case KILOGRAM -> "Kilograms"; };
     }
     static String role(com.regulon.security.domain.Role role) {
-        return switch (role) { case ADMIN -> "Administrator"; case PRODUCTION_MANAGER -> "Production manager"; case INVENTORY_MANAGER -> "Inventory manager"; case PURCHASING_STAFF -> "Purchasing staff"; case QUALITY_INSPECTOR -> "Quality inspector"; case VIEWER -> "Viewer"; };
+        return switch (role) { case ADMIN -> "Administrator"; case PRODUCTION_MANAGER -> "Production manager"; case INVENTORY_MANAGER -> "Inventory manager"; case PURCHASING_STAFF -> "Purchasing staff"; case QUALITY_INSPECTOR -> "Quality inspector"; case ACCOUNTING_STAFF -> "Accounting staff"; case VIEWER -> "Viewer"; };
     }
     static String stockKind(String kind) {
         return switch (kind) { case "RECEIPT" -> "Receipt"; case "CONSUMPTION" -> "Consumption"; case "RESERVATION" -> "Reservation"; case "RELEASE" -> "Release"; case "RESERVED_CONSUMPTION" -> "Reserved consumption"; default -> kind; };

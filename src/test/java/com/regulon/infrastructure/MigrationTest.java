@@ -19,8 +19,8 @@ class MigrationTest extends BackendTest {
         try (var c = TestDatabase.connect(config); var s = c.createStatement();
              var r = s.executeQuery("SELECT count(*), max(version) FROM schema_history")) {
             r.next();
-            assertEquals(22, r.getInt(1));
-            assertEquals(22, r.getInt(2));
+            assertEquals(24, r.getInt(1));
+            assertEquals(24, r.getInt(2));
         }
     }
 

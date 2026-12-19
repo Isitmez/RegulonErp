@@ -54,7 +54,7 @@ class ActivityHistoryTest extends BackendTest {
         assertTrue(backend.history().search(admin, null, null, null, TODAY.plusDays(1), null, 50, 0).isEmpty());
         assertTrue(backend.history().search(admin, null, null, null, null, TODAY.minusDays(1), 50, 0).isEmpty());
         assertTrue(backend.history().search(admin, "f-1 · 1 m", "Inventory", null, null, null, 50, 0).size() >= 1, "case-insensitive text search");
-        assertTrue(backend.history().users(viewer).containsAll(List.of("admin", "viewer")));
+        assertEquals(List.of("admin"), backend.history().users(viewer));
         fails(ErrorCode.INVALID_INPUT, () -> backend.history().search(admin, null, null, null, TODAY, TODAY.minusDays(1), 50, 0));
     }
 

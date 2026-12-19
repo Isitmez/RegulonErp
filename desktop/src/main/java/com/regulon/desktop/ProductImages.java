@@ -20,7 +20,12 @@ final class ProductImages {
     private static final class Sample {
         private static final Image IMAGE = new Image(ProductImages.class.getResource("images/sample-tshirt.png").toExternalForm(), 420, 480, true, true);
     }
-    ProductImages(DatabaseConfig workspace) { directory = workspaceDirectory(workspace); }
+    private final com.regulon.products.application.ProductServiceApi products;
+    private final com.regulon.security.domain.Session session;
+    ProductImages(DatabaseConfig workspace) { directory = workspaceDirectory(workspace); products = null; session = null; }
+    ProductImages(com.regulon.products.application.ProductServiceApi products, com.regulon.security.domain.Session session) {
+        this.products = products; this.session = session; directory = null;
+    }
 
     /** Photos of a workspace live on this computer, beside Regulon's other local files: one folder per workspace. */
     static Path workspaceDirectory(DatabaseConfig workspace) {
@@ -32,7 +37,7 @@ final class ProductImages {
     Image sample() { return Sample.IMAGE; }
     Node thumbnail(long product, String code, double size) {
         Image image = cache.get(product);
-        if (image == null && Files.isRegularFile(directory.resolve(product + ".photo"))) {
+        if (directory != null && image == null && Files.isRegularFile(directory.resolve(product + ".photo"))) {
             try (var stream = Files.newInputStream(directory.resolve(product + ".photo"))) {
                 image = new Image(stream, 256, 256, true, true); if (!image.isError()) cache.put(product, image); else image = null;
             } catch (IOException ignored) { /* Missing photo does not prevent business operations. */ }
@@ -44,12 +49,24 @@ final class ProductImages {
         else { var text = new Label("No\nimage"); text.getStyleClass().add("photo-empty"); content = text; }
         var frame = new StackPane(content); frame.setMinSize(size, size); frame.setPrefSize(size, size); frame.setMaxSize(size, size); frame.getStyleClass().add("product-photo");
         Tooltip.install(frame, new Tooltip(example ? "Sample product image" : image == null ? "Add a product photo from Products." : "Product image"));
+        if (products != null) {
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> products.photo(session, product)).thenAccept(bytes -> {
+                if (bytes == null) return;
+                var shared = new Image(new java.io.ByteArrayInputStream(bytes), 256, 256, true, true);
+                javafx.application.Platform.runLater(() -> {
+                    var photo = new ImageView(shared);
+                    photo.setFitWidth(size - 8); photo.setFitHeight(size - 8); photo.setPreserveRatio(true);
+                    frame.getChildren().setAll(photo);
+                });
+            });
+        }
         return frame;
     }
 
     void save(long productId, Path source) throws IOException {
         if (productId < 1) throw new IllegalArgumentException("Invalid product.");
         validate(source);
+        if (products != null) { products.setPhoto(session, productId, Files.readAllBytes(source)); return; }
         Files.createDirectories(directory);
         Path temporary = Files.createTempFile(directory, "photo-", ".tmp");
         try {

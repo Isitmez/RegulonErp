@@ -20,7 +20,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Dispatch removes source stock; only receipt makes it available in the destination. */
-public final class TransferService {
+public final class TransferService implements TransferServiceApi {
     private static final String CANCELLED="Transfer is cancelled";
     private final TransactionManager transactions;
     private final Authorization authorization;

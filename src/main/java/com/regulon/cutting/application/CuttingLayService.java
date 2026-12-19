@@ -28,7 +28,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * batches, one per size, so every cutting rule still applies to each batch; creating, completing and cancelling a lay
  * each run in one transaction.
  */
-public final class CuttingLayService {
+public final class CuttingLayService implements CuttingLayServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final CuttingService cutting;

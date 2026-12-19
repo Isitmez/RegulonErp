@@ -1,6 +1,6 @@
 package com.regulon.desktop;
 
-import com.regulon.Backend;
+import com.regulon.Workspace;
 import com.regulon.customers.domain.Customer;
 import com.regulon.suppliers.domain.Supplier;
 import com.regulon.products.domain.*;
@@ -31,7 +31,7 @@ import static com.regulon.desktop.DesktopQueries.all;
 /** Functional module screens built entirely on the backend's public application services. */
 final class ModuleScreens {
     private final RegulonDesktop app;
-    private final Backend b;
+    private final Workspace b;
     private final Session s;
     ModuleScreens(RegulonDesktop app) { this.app = app; b = app.backend(); s = app.session(); }
     static String key(String name) {

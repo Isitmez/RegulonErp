@@ -13,7 +13,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class StockService {
+public final class StockService implements StockServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final StockPosting posting;

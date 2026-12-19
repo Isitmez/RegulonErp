@@ -26,7 +26,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Owns atomic purchase and inventory workflows; no repository commits independently. */
-public final class PurchaseService {
+public final class PurchaseService implements PurchaseServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final PurchaseRepository purchases;

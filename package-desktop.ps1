@@ -28,7 +28,7 @@ try {
     Copy-Item $mainJar.FullName $libs
     # Trimmed runtime: modules reported by `jdeps --print-module-deps` over target/libs, plus locale data (en/tr)
     # and extra charsets for Turkish Windows. Re-run jdeps when adding libraries.
-    $modules = 'java.base,java.desktop,java.naming,java.prefs,java.sql,jdk.jfr,jdk.unsupported,jdk.localedata,jdk.charsets'
+    $modules = 'java.base,java.net.http,jdk.crypto.ec,java.desktop,java.naming,java.prefs,java.sql,jdk.jfr,jdk.unsupported,jdk.localedata,jdk.charsets'
     $jlinkOptions = '--strip-native-commands --strip-debug --no-man-pages --no-header-files --include-locales=en,tr'
     New-Item -ItemType Directory -Force $dist | Out-Null
     Get-ChildItem $dist -Filter 'Regulon*.exe' | Remove-Item -Force

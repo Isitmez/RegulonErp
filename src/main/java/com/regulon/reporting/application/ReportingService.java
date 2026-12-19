@@ -11,7 +11,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class ReportingService {
+public final class ReportingService implements ReportingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final ReportingRepository reports;

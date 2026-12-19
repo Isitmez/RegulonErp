@@ -34,7 +34,7 @@ import java.util.UUID;
  * Regulon reads the workspace's rows itself ({@link LogicalBackup}); the plaintext exists only in a private temporary
  * directory and is deleted before returning. A restore always goes to a NEW workspace.
  */
-public final class BackupService {
+public final class BackupService implements BackupServiceApi {
     /** File name extension for backups. */
     public static final String EXTENSION = ".regulon-backup";
     private static final byte[] SQLITE_HEADER = "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII);
@@ -49,6 +49,12 @@ public final class BackupService {
                          SecurityRepository audit,Clock clock) {
         this.transactions=Objects.requireNonNull(transactions);this.authorization=Objects.requireNonNull(authorization);
         this.connections=Objects.requireNonNull(connections);this.audit=Objects.requireNonNull(audit);this.clock=Objects.requireNonNull(clock);
+    }
+
+    public String createManaged(Session session, char[] password) {
+        Path root = Path.of(System.getenv().getOrDefault("REGULON_BACKUP_DIR", "backups")).toAbsolutePath();
+        String filename = "regulon-" + UUID.randomUUID() + EXTENSION;
+        return create(session, root.resolve(filename), password).getFileName().toString();
     }
 
     /** Writes an encrypted backup to the NEW file {@code destination}. The caller owns and should clear {@code password}. */

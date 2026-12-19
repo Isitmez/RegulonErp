@@ -39,7 +39,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * Work handed to external workshops: DRAFT → (link a sewing record) → SENT → RECEIVED, then post the agreed cost once.
  * Workshop receipts progress the linked sewing record atomically; quality approval remains an explicit separate step.
  */
-public final class SubcontractService {
+public final class SubcontractService implements SubcontractServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final SubcontractRepository jobs;

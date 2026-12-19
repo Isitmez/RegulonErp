@@ -12,7 +12,7 @@ $previousDatabase = $env:REGULON_DATABASE
 Push-Location $projectRoot
 try {
     # PostgreSQL: start the local Docker database (docker-compose.yml) unless another server is configured.
-    if (-not $env:REGULON_DB_URL) {
+    if (-not $env:REGULON_SERVER_URL -and -not $env:REGULON_DB_URL) {
         if (Get-Command docker -ErrorAction SilentlyContinue) {
             & docker compose up -d --wait
             if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL baslatilamadi. Docker Desktop acik mi?' }

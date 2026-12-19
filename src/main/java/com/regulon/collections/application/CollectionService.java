@@ -14,7 +14,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Seasonal collections and garment models (optionally linked to a collection and a product card). */
-public final class CollectionService {
+public final class CollectionService implements CollectionServiceApi {
     private final TransactionManager tx;
     private final Authorization auth;
     private final CollectionRepository repository;

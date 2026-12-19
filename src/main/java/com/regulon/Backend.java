@@ -49,7 +49,7 @@ import com.regulon.reporting.persistence.ReportingRepository;
 import com.regulon.maintenance.application.BackupService;
 
 /** Composition root shared by the demo and desktop. Owns no long-lived JDBC resources. */
-public final class Backend {
+public final class Backend implements Workspace {
     private final com.regulon.collections.application.CollectionService collections;
     private final com.regulon.fulfillment.application.FulfillmentService fulfillment;
     private final com.regulon.transfers.application.TransferService transfers;

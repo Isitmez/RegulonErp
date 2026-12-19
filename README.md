@@ -13,6 +13,8 @@ Yeni modüller ve kullanım: [Tamamlanan ERP iş akışları](docs/completed-wor
 **Fatura ve cari hesap:** Onaylanmış siparişten satış faturası, satın alma siparişine tedarikçi faturası; tahsilat, ödeme ve müşteri/tedarikçi bakiyeleri (**Invoices & Accounts**, TRY defter). **Kumaş tonu:** mal kabulünde lot tonu; bir siparişte farklı ton yalnızca nedenli onayla kesilir. **Transfer iptali** ve **şifreli yedekleme** (AES-256, giriş ekranından geri yükleme). Kurallar: [Tamamlanan ERP iş akışları](docs/completed-workflows.md).
 
 
+Ortak işyeri kurulumu ve çalışan hesapları için [LAN pilot rehberini](docs/ortak-erp.md) izleyin.
+
 ## Gereksinimler
 
 - JDK **21**; `JAVA_HOME` JDK klasörünü göstermelidir.

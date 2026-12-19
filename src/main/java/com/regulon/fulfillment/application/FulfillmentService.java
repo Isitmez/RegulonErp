@@ -17,7 +17,7 @@ import java.util.Optional;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 
 /** Order due dates, delivery instructions and confirmation, overdue tracking and the per-order timeline. */
-public final class FulfillmentService {
+public final class FulfillmentService implements FulfillmentServiceApi {
     private final TransactionManager tx;
     private final Authorization auth;
     private final FulfillmentRepository repo;

@@ -23,7 +23,7 @@ import java.util.TreeMap;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class MaterialRequirementsService {
+public final class MaterialRequirementsService implements MaterialRequirementsServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final OrderRepository orders;

@@ -23,7 +23,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class ProductService {
+public final class ProductService implements ProductServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final ProductRepository products;
@@ -42,6 +42,49 @@ public final class ProductService {
         this.specs = Objects.requireNonNull(specs);
         this.materialSpecs = Objects.requireNonNull(materialSpecs);
         this.reference = Objects.requireNonNull(reference);
+    }
+
+    public byte[] photo(Session session, long productId) {
+        return transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.READ_MASTER_DATA);
+            try (var query = c.prepareStatement("SELECT photo FROM product_photos WHERE product_id=?")) {
+                query.setLong(1, productId);
+                try (var result = query.executeQuery()) {
+                    return result.next() ? Base64.getDecoder().decode(result.getString(1)) : null;
+                }
+            }
+        });
+    }
+
+    public void setPhoto(Session session, long productId, byte[] photo) {
+        transactions.inTransaction(c -> {
+            authorization.require(c, session, Permission.MANAGE_PRODUCTS);
+            validatePhoto(photo);
+            try (var update = c.prepareStatement("INSERT INTO product_photos(product_id,photo) VALUES (?,?) "
+                    + "ON CONFLICT(product_id) DO UPDATE SET photo=EXCLUDED.photo")) {
+                update.setLong(1, productId);
+                update.setString(2, Base64.getEncoder().encodeToString(photo));
+                update.executeUpdate();
+            }
+            return null;
+        });
+    }
+
+    private static void validatePhoto(byte[] photo) {
+        if (photo == null || photo.length == 0 || photo.length > 10_000_000)
+            throw new IllegalArgumentException("Invalid photo size");
+        try (var input = new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(photo))) {
+            var readers = javax.imageio.ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw new IllegalArgumentException("Expected JPEG or PNG");
+            var reader = readers.next();
+            try {
+                reader.setInput(input);
+                if (!Set.of("PNG", "JPEG").contains(reader.getFormatName().toUpperCase(Locale.ROOT))
+                        || reader.getWidth(0) > 4096 || reader.getHeight(0) > 4096)
+                    throw new IllegalArgumentException("Invalid photo format or dimensions");
+                reader.read(0);
+            } finally { reader.dispose(); }
+        } catch (java.io.IOException e) { throw new IllegalArgumentException("Invalid photo", e); }
     }
 
     public Product create(Session session, String code, String name) {

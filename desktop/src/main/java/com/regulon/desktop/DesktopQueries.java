@@ -1,6 +1,5 @@
 package com.regulon.desktop;
 
-import com.regulon.Backend;
 import com.regulon.costing.domain.OrderCostSummary;
 import com.regulon.orders.domain.CustomerOrder;
 import com.regulon.orders.domain.OrderHistory;
@@ -19,9 +18,9 @@ import java.util.Objects;
 /** Presentation queries compose public service results; they never own transactions or JDBC. */
 public final class DesktopQueries {
     public static final int PAGE_SIZE = 50;
-    private final Backend backend;
+    private final com.regulon.Workspace backend;
 
-    public DesktopQueries(Backend backend) { this.backend = Objects.requireNonNull(backend); }
+    public DesktopQueries(com.regulon.Workspace backend) { this.backend = Objects.requireNonNull(backend); }
 
     public record OrderRow(CustomerOrder order, String customer) { }
     public record Workspace(List<OrderRow> orders, long products, long activeOrders, long productions, long warehouses,

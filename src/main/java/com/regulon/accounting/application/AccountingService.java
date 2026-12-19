@@ -27,7 +27,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * order locked; it posts one ledger entry in the same transaction. Collections and payments settle a customer's or a
  * supplier's account. Invoices and ledger entries never change; a wrong one is corrected by a new entry.
  */
-public final class AccountingService {
+public final class AccountingService implements AccountingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final AccountingRepository repository;
@@ -69,7 +69,7 @@ public final class AccountingService {
         if (note.length() > 1000) invalid("Invoice notes can have at most 1000 characters");
         boolean sales = kind == InvoiceKind.SALES;
         return transactions.inTransaction(c -> {
-            long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
+            long actor = authorization.require(c, session, Permission.MANAGE_ACCOUNTS);
             if (repository.operationExists(c, key)) throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Invoice has already been posted");
             var preview = preview(c, kind, orderId);
             if (preview.problem() != null) throw rule(preview.problem());
@@ -155,7 +155,7 @@ public final class AccountingService {
         String text = description == null ? "" : description.strip();
         if (text.length() > 500) invalid("Description can have at most 500 characters");
         return transactions.inTransaction(c -> {
-            long actor = authorization.require(c, session, Permission.MANAGE_COSTING);
+            long actor = authorization.require(c, session, Permission.MANAGE_ACCOUNTS);
             if (repository.operationExists(c, key)) throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "This entry has already been posted");
             if (collection ? !repository.customerExists(c, partyId) : !repository.supplierExists(c, partyId)) throw missing(collection ? "Customer" : "Supplier");
             long entry = repository.insertEntry(c, key, type, partyId, null, ref, collection ? 0 : amountMinor, collection ? amountMinor : 0, text, actor);

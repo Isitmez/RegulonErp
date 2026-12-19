@@ -28,7 +28,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * classifies the reworked units; approved units can be dispatched as replacements. Rework completion keeps units
  * quarantined until that release.
  */
-public final class ReturnService {
+public final class ReturnService implements ReturnServiceApi {
     private final TransactionManager tx;
     private final Authorization auth;
     private final ReturnRepository repository;

@@ -16,7 +16,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.id;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Textile reference data: colour palette and size sets. */
-public final class ReferenceDataService {
+public final class ReferenceDataService implements ReferenceDataServiceApi {
     private static final String MODULE = "Master Data";
     private final TransactionManager transactions;
     private final Authorization authorization;

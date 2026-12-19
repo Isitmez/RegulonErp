@@ -69,6 +69,12 @@ public final class Workspaces {
         if (!Sql.exists(connection, "SELECT 1 FROM pg_extension WHERE extname = 'citext'")) {
             try (var statement = connection.createStatement()) {
                 statement.executeUpdate("CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public");
+            } catch (SQLException raced) {
+                // Two server processes can both pass PostgreSQL's IF NOT EXISTS check.
+                if (!"23505".equals(raced.getSQLState())
+                        || !Sql.exists(connection, "SELECT 1 FROM pg_extension WHERE extname = 'citext'")) {
+                    throw raced;
+                }
             }
         }
     }

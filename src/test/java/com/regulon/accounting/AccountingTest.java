@@ -32,6 +32,16 @@ class AccountingTest extends BackendTest {
         return new Sale(data, order.id());
     }
 
+    @Test void financePostingsRequireTheAccountingRole() {
+        var data = masterData();
+        var planner = user("planner", Role.PRODUCTION_MANAGER);
+        var accountant = user("accountant", Role.ACCOUNTING_STAFF);
+        var entry = backend.accounting().recordCollection(accountant, key(), data.customer(), "RC-1", 100, "");
+        assertTrue(backend.accounting().customerLedger(planner, data.customer()).contains(entry));
+        fails(ErrorCode.AUTHORIZATION, () -> backend.accounting().recordCollection(planner, key(), data.customer(), "RC-2", 100, ""));
+        fails(ErrorCode.AUTHORIZATION, () -> backend.auth().accounts(accountant));
+    }
+
     @Test
     void salesInvoiceBillsTheOrderAtItsLockedRateAndCollectionsSettleIt() {
         var draft = pricedOrder(false);

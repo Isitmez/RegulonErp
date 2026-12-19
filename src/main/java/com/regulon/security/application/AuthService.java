@@ -19,7 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /** Local authentication and user administration. Callers own and should clear their password arrays. */
-public final class AuthService {
+public final class AuthService implements AuthServiceApi {
     private static final int FAILURE_LIMIT = 5;
     private static final long LOCK_MILLIS = Duration.ofMinutes(15).toMillis();
     private final TransactionManager transactions;

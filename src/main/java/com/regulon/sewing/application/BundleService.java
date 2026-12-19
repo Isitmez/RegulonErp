@@ -25,7 +25,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * scanned once per bundle by the operator who did it; pay is fixed at scan time. The scan that does a bundle's last
  * missing operation posts its good and rejected pieces to sewing through {@link SewingService}, in the same transaction.
  */
-public final class BundleService {
+public final class BundleService implements BundleServiceApi {
     static final String MODULE = "Shop Floor";
     private static final Set<String> ACTIVE = Set.of("CUTTING", "SEWING");
     private static final int MAX_BUNDLES = 1_000;

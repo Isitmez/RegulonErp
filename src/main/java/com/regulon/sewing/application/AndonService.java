@@ -22,7 +22,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * The line TV screen (andon): read-only line results for a day. Target, output, efficiency, WIP and the current work
  * come from {@link SewingService#board}; this service adds the output per local hour and the pace against the target.
  */
-public final class AndonService {
+public final class AndonService implements AndonServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final SewingService sewing;

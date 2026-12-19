@@ -108,6 +108,6 @@ public final class ActivityRepository {
     }
 
     public List<String> users(Connection c) throws SQLException {
-        return Sql.list(c, "SELECT username FROM users ORDER BY username", r -> r.getString(1));
+        return Sql.list(c, "SELECT DISTINCT u.username FROM (" + EVENTS + ") e JOIN users u ON u.id=e.actor_user_id ORDER BY u.username", r -> r.getString(1));
     }
 }

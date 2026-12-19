@@ -25,7 +25,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class BomService {
+public final class BomService implements BomServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final BomRepository boms;

@@ -1,6 +1,6 @@
 package com.regulon.desktop;
 
-import com.regulon.Backend;
+import com.regulon.Workspace;
 import com.regulon.security.domain.Session;
 import com.regulon.sewing.domain.LineAndon;
 import javafx.animation.Animation;
@@ -43,7 +43,7 @@ final class AndonWindow {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm"), STAMP = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private final Stage stage = new Stage();
-    private final Backend backend;
+    private final Workspace backend;
     private final Session session;
     private final Long lineId;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(work -> {
@@ -62,12 +62,12 @@ final class AndonWindow {
         app.run(() -> load(backend, session, lineId), first -> new AndonWindow(app.window(), backend, session, lineId).show(first));
     }
 
-    private static List<LineAndon> load(Backend backend, Session session, Long lineId) {
+    private static List<LineAndon> load(Workspace backend, Session session, Long lineId) {
         var today = LocalDate.now();
         return lineId == null ? backend.andon().lines(session, today) : List.of(backend.andon().line(session, lineId, today));
     }
 
-    private AndonWindow(Stage owner, Backend backend, Session session, Long lineId) {
+    private AndonWindow(Stage owner, Workspace backend, Session session, Long lineId) {
         this.backend = backend; this.session = session; this.lineId = lineId;
         var space = new Region(); HBox.setHgrow(space, Priority.ALWAYS);
         var time = new VBox(0, clock, updated); time.setAlignment(Pos.CENTER_RIGHT);
