@@ -18,18 +18,19 @@ function Read-Password([string]$Prompt) {
 
 # Runs SQL from standard input, so no password appears on a command line. Returns the output lines.
 function Invoke-Sql([string]$User, [string]$Password, [string]$Database, [string]$Sql) {
-    $env:PGPASSWORD = $Password
-    $OutputEncoding = [Text.Encoding]::ASCII # a UTF-8 BOM would break the first statement
+    # psql reads the variable in the Windows code page, but the server keeps passwords as UTF-8.
+    $env:PGPASSWORD = [Text.Encoding]::Default.GetString([Text.Encoding]::UTF8.GetBytes($Password))
+    $OutputEncoding = [Text.Encoding]::ASCII
     $ErrorActionPreference = 'Continue' # psql writes to stderr; 'Stop' would abort on the first line
-    $output = $Sql | & $psql -X -q -A -t -w -v ON_ERROR_STOP=1 -h localhost -p $port -U $User -d $Database 2>&1 | ForEach-Object { "$_" }
+    $output = $Sql | & $psql -X -q -A -t -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p $port -U $User -d $Database 2>&1 | ForEach-Object { "$_" }
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL ($User): $($output -join ' ')" }
     return $output
 }
 
 # The EnterpriseDB installer registers every installation here.
 $installation = Get-ChildItem 'HKLM:\SOFTWARE\PostgreSQL\Installations' -ErrorAction SilentlyContinue |
-    Get-ItemProperty | Where-Object { [int]($_.Version -split '\.')[0] -ge 16 } |
-    Sort-Object { [int]($_.Version -split '\.')[0] } | Select-Object -Last 1
+    Get-ItemProperty | Where-Object { [int]($_.Version -replace '\D.*') -ge 16 } |
+    Sort-Object { [int]($_.Version -replace '\D.*') } | Select-Object -Last 1
 if (-not $installation) { throw 'PostgreSQL 16 veya ustu bulunamadi. https://www.postgresql.org/download/windows/ adresinden kurun.' }
 $serviceName = $installation.'Service ID'
 $dataDirectory = $installation.'Data Directory'
@@ -40,25 +41,30 @@ if (-not (Test-Path (Join-Path $dataDirectory 'PG_VERSION'))) {
 }
 
 Set-Service $serviceName -StartupType Automatic
-if ((Get-Service $serviceName).Status -ne 'Running') {
-    try { Start-Service $serviceName }
-    catch { throw "Servis baslatilamadi: $($_.Exception.Message) Port baska bir programda (or. Docker) kullaniliyor olabilir. Gunluk: $(Join-Path $dataDirectory 'log')" }
-}
-# Lines 1 and 4 of postmaster.pid: the running server's process and the port it really uses.
-$postmaster, $null, $null, $port = Get-Content (Join-Path $dataDirectory 'postmaster.pid') -TotalCount 4
+try {
+    if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
+    # Lines 1 and 4 of postmaster.pid: the running server's process and the port it really uses.
+    $postmaster, $null, $null, $port = Get-Content (Join-Path $dataDirectory 'postmaster.pid') -TotalCount 4
+} catch { throw "Servis baslatilamadi: $($_.Exception.Message) Port baska bir programda (or. Docker) kullaniliyor olabilir. Gunluk: $(Join-Path $dataDirectory 'log')" }
 # Windows lets two programs share a port on different addresses; psql and Regulon could then reach different servers.
 $other = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
     Where-Object { $_.OwningProcess -ne $postmaster } | Select-Object -First 1
 if ($other) {
-    throw "Port $port ayni anda baska bir programda da acik: $((Get-Process -Id $other.OwningProcess).ProcessName) (or. Docker). Onu durdurup betigi yeniden calistirin."
+    throw "Port $port ayni anda baska bir programda da acik: $((Get-Process -Id $other.OwningProcess).ProcessName) (or. Docker). Onu durdurun, 'Restart-Service $serviceName' yazin ve betigi yeniden calistirin."
 }
 Write-Host "Servis calisiyor (port $port) ve Windows ile birlikte baslayacak."
 
-$saved = $env:PGPASSWORD
+# The user's own PG* variables (PGHOSTADDR, PGSSLMODE, PGOPTIONS...) would change what psql does.
+$saved = @(Get-Item Env:PG*)
+Remove-Item Env:PG*
 try {
+    # One code page for psql, the server's (Turkish) messages and PowerShell.
+    $env:PGCLIENTENCODING = 'auto'
+    [Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::Default
     $admin = $installation.'Super User'
     $adminPassword = Read-Password "PostgreSQL kurulurken belirlenen '$admin' sifresi"
-    [void](Invoke-Sql $admin $adminPassword 'postgres' 'SELECT 1')
+    try { [void](Invoke-Sql $admin $adminPassword 'postgres' 'SELECT 1') }
+    catch { throw "'$admin' olarak baglanilamadi. Sifre yanlissa betigi yeniden calistirin. $($_.Exception.Message)" }
     if ((Invoke-Sql $admin $adminPassword 'postgres' "SELECT 'var' FROM pg_roles WHERE rolname = 'regulon'") -contains 'var') {
         Write-Warning "'regulon' kullanicisi zaten var; sifresi simdi degisecek (veriler kalir). Vazgecmek icin Ctrl+C."
     }
@@ -79,6 +85,8 @@ try {
 \getenv pw REGULON_NEW_PASSWORD
 SET log_statement = 'none';
 SET log_min_duration_statement = -1;
+SET log_min_duration_sample = -1;
+SET log_transaction_sample_rate = 0;
 SET log_min_error_statement = 'panic';
 SELECT 'CREATE ROLE regulon' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'regulon') \gexec
 ALTER ROLE regulon LOGIN PASSWORD :'pw';
@@ -106,7 +114,8 @@ ROLLBACK;
     Write-Host '  Password       : az once belirlediginiz sifre (bos biraktiysaniz: regulon)'
     Write-Host '"Default server on this computer" kutusunu isaretlemeyin; o secenek Docker icindir.'
 } finally {
-    $env:PGPASSWORD = $saved
+    Remove-Item Env:PG*
+    $saved | ForEach-Object { Set-Item "Env:$($_.Name)" $_.Value }
     Remove-Item Env:REGULON_NEW_PASSWORD -ErrorAction SilentlyContinue
     Remove-Variable adminPassword, appPassword -ErrorAction SilentlyContinue # the window stays open
 }
