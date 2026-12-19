@@ -61,7 +61,7 @@ public final class RequirementsRepository {
         var result = new LinkedHashMap<Long, Long>();
         for (var row : Sql.list(c, """
                 SELECT pm.material_id,
-                       max(0, pm.quantity_per_unit * (po.quantity - coalesce((SELECT sum(cr.completed_qty) FROM cutting_records cr
+                       GREATEST(0, pm.quantity_per_unit * (po.quantity - coalesce((SELECT sum(cr.completed_qty) FROM cutting_records cr
                             WHERE cr.production_order_id=po.id AND cr.status='COMPLETED'), 0))
                           - coalesce((SELECT sum(r.remaining_qty) FROM cutting_allocations a JOIN cutting_records cr ON cr.id=a.cutting_record_id
                             JOIN stock_reservations r ON r.id=a.reservation_id JOIN stock_lots sl ON sl.id=a.lot_id

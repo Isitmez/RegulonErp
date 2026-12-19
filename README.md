@@ -1,8 +1,8 @@
 # REGULON · Tekstil Üretim Yönetimi
 
-Siparişten sevkiyata tekstil üretimini takip eden Java 21 / SQLite uygulaması.
+Siparişten sevkiyata tekstil üretimini takip eden Java 21 / PostgreSQL uygulaması.
 Backend ayrı bir Java kütüphanesidir; masaüstü arayüz JavaFX ile geliştirilmiştir.
-Her geliştirici kendi bilgisayarındaki veritabanıyla çalışır.
+Her geliştirici kendi bilgisayarında Docker ile çalışan bir PostgreSQL 16 sunucusu kullanır.
 
 Yeni modüller ve kullanım: [Tamamlanan ERP iş akışları](docs/completed-workflows.md).
 
@@ -18,6 +18,7 @@ Yeni modüller ve kullanım: [Tamamlanan ERP iş akışları](docs/completed-wor
 - JDK **21**; `JAVA_HOME` JDK klasörünü göstermelidir.
 - Maven **3.9+**; `mvn` komutu terminalden erişilebilir olmalıdır.
 - Windows ve PowerShell, aşağıdaki başlatma betiği için gereklidir.
+- **Docker Desktop**; veritabanı (PostgreSQL 16) `docker-compose.yml` ile konteynerde çalışır.
 - İlk çalıştırmada bağımlılıkları indirmek için internet bağlantısı gerekir.
 
 Kurulumu kontrol edin:
@@ -25,6 +26,7 @@ Kurulumu kontrol edin:
 ```powershell
 & "$env:JAVA_HOME/bin/java.exe" -version
 mvn -version
+docker --version
 ```
 
 `mvn -version` çıktısındaki Java sürümü de 21 olmalıdır. Taşınabilir JDK ve
@@ -40,20 +42,35 @@ klasöründe açın:
 .\start-desktop.ps1
 ```
 
-Betik backend paketini oluşturur ve masaüstü uygulamasını açar. İlk açılışta:
+Betik önce PostgreSQL konteynerini başlatır (`docker compose up -d --wait`; Docker Desktop açık olmalı), sonra
+backend paketini oluşturur ve masaüstü uygulamasını açar. Veritabanını elle yönetmek için:
 
-- **Örnek sistem:** Hazır tekstil üretim akışını ayrı bir demo dosyasında açar.
+```powershell
+docker compose up -d      # PostgreSQL'i arka planda başlatır
+docker compose ps         # STATUS: healthy ise hazırdır
+docker compose down       # durdurur (veriler regulon-data volume'unda kalır)
+```
+
+İlk açılışta:
+
+- **Örnek sistem:** Hazır tekstil üretim akışını ayrı bir demo çalışma alanında açar.
   Kullanıcı adı `demo-admin`; 12–128 karakterlik parolayı siz belirlersiniz.
 - **İlk kurulum:** Boş çalışma alanında kendi yönetici hesabınızı oluşturur.
 - **Giriş yap:** Daha önce oluşturduğunuz hesapla devam eder.
 
-Ortak veya varsayılan parola yoktur. Standart çalışma veritabanı
-`%LOCALAPPDATA%\Regulon\regulon-v2.db` altında tutulur (1.1.0 sürümünün `regulon.db` dosyası bu sürümle
-uyumlu değildir; dokunulmadan bırakılır). Farklı bir dosya kullanmak için:
+Ortak veya varsayılan parola yoktur. Her çalışma alanı aynı veritabanında ayrı bir PostgreSQL **şeması**dır:
+standart alan `regulon`, demolar `demo_…`, geri yüklenen yedekler `restored_…`. Ürün fotoğrafları
+`%LOCALAPPDATA%\Regulon\desktop-assets\<şema>.images` altında tutulur. Farklı bir çalışma alanı kullanmak için
+(küçük harf, rakam ve `_`):
 
 ```powershell
-.\start-desktop.ps1 -Database 'C:\RegulonData\ekip-demo.db'
+.\start-desktop.ps1 -Database 'ekip_demo'
 ```
+
+Bağlantı varsayılanları `docker-compose.yml` ile aynıdır (`localhost:5433`, veritabanı/kullanıcı/parola `regulon`).
+Başka bir sunucu için `REGULON_DB_URL` (ör. `jdbc:postgresql://sunucu:5432/regulon`), `REGULON_DB_USER` ve
+`REGULON_DB_PASSWORD` ortam değişkenlerini tanımlayın. Eski SQLite (`.db`) çalışma alanları ve yedekleri bu sürümde
+açılmaz.
 
 Betik depo kökünden (`regulonapp`) de çalıştırılabilir; oradaki `start-desktop.ps1` bu betiğe yönlendirir.
 
@@ -113,13 +130,14 @@ ile güncelleyin.
 
 ### Testler
 
-Backend davranışı `src/test/java` altındaki JUnit 5 testleriyle korunur (~25 sn):
+Backend davranışı `src/test/java` altındaki JUnit 5 testleriyle korunur. Testler PostgreSQL'e bağlanır, bu yüzden önce
+`docker compose up -d` çalıştırın (başka bir sunucu için `REGULON_TEST_DB_URL`):
 
 ```powershell
 mvn -B -ntp "-Dmaven.repo.local=.m2/repository" test
 ```
 
-Testler her seferinde geçici bir klasörde yeni bir SQLite çalışma alanı açar ve backend'i yalnızca genel servisleri üzerinden çalıştırır: uçtan uca demo akışı (miktar, stok, fire ve maliyet toplamları), güvenlik ve roller, sipariş/ana veri kuralları, stok defteri ve satın alma, üretim–kesim–dikim–kalite–sevkiyat kuralları, iade/fason/teslimat/koleksiyon modülleri, raporlar, yedekleme, fatura ve cari hesap, kumaş tonu, transfer iptali, QR demet
+Testler her seferinde rastgele adlı yeni bir PostgreSQL şeması açar (test bitince silinir) ve backend'i yalnızca genel servisleri üzerinden çalıştırır: uçtan uca demo akışı (miktar, stok, fire ve maliyet toplamları), güvenlik ve roller, sipariş/ana veri kuralları, stok defteri ve satın alma, üretim–kesim–dikim–kalite–sevkiyat kuralları, iade/fason/teslimat/koleksiyon modülleri, raporlar, yedekleme, fatura ve cari hesap, kumaş tonu, transfer iptali, QR demet
 takibi ve parça başı ücret, hat ekranı ve hat dengeleme (algoritma 200 rastgele örnekte kaba kuvvet çözümüyle karşılaştırılır),
 eşzamanlılık (iki pencere aynı anda aynı işlemi yaptığında yalnızca biri geçer) ve sürüm uyumluluğu (başka sürümün veritabanı
 veya yedeği açık bir mesajla reddedilir). `start-desktop.ps1` hızlı açılış için testleri atlar; backend kodu değiştiğinde testleri
@@ -140,7 +158,7 @@ Tüm repository'ler SQL ifadelerini `common/infrastructure/database/Sql.java` ya
 | Konum | İçerik |
 | --- | --- |
 | `src/main/java/com/regulon` | İş modülleri ve backend servisleri |
-| `src/main/resources/db/migration` | Sıralı SQLite migration dosyaları |
+| `src/main/resources/db/migration` | Sıralı PostgreSQL migration dosyaları |
 | `desktop/src` | JavaFX arayüzü ve görseller |
 | `docs` | Mimari, güncel iş akışları ve yedekleme rehberi |
 

@@ -1,0 +1,65 @@
+Material unit is already in use
+Stock movements are immutable
+Stock movements are immutable
+Reservation does not belong to movement lot
+Receipt line order, material or warehouse mismatch
+Production order variant does not match BOM
+Production quantity and BOM association are immutable
+Production material snapshot is immutable
+Production material snapshot is immutable
+Cutting allocation does not match material or reservation
+Cutting consumption does not match allocation
+Sewing requires completed cutting from the same production
+Sewing progress is immutable
+Sewing progress is immutable
+Inspection must reference sewing from its production
+Finished stock variant must match production
+Shipment stock must belong to its customer order
+Quality decisions are immutable
+Quality decisions are immutable
+Finished goods movements are immutable
+Finished goods movements are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+Cost records are immutable
+invalid return quantity
+activity events are immutable
+activity events are immutable
+return release must classify resolved return
+return quality decisions are immutable
+return quality decisions are immutable
+replacement exceeds released return stock
+replacement dispatch is immutable
+replacement dispatch is immutable
+return events are immutable
+return events are immutable
+Transfer cancellations are immutable
+Transfer cancellations are immutable
+A received transfer cannot be cancelled
+Transfer is cancelled
+Lot shade is immutable
+Lot shade is immutable
+Shade approvals are immutable
+Shade approvals are immutable
+Mixed shade requires an approval
+Invoices are immutable
+Invoices are immutable
+Account ledger entries are immutable
+Account ledger entries are immutable
+An invoiced order cannot be cancelled
+An invoiced purchase order cannot be cancelled
+Bundles must split a completed cutting batch
+Bundles are immutable
+Bundles are immutable
+A scan covers the whole bundle
+Bundle scans are immutable
+Bundle completions are immutable
+Bundle completions are immutable
+Scans of a completed bundle cannot be undone

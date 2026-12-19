@@ -11,6 +11,15 @@ $repo = '-Dmaven.repo.local=' + (Join-Path $projectRoot '.m2/repository')
 $previousDatabase = $env:REGULON_DATABASE
 Push-Location $projectRoot
 try {
+    # PostgreSQL: start the local Docker database (docker-compose.yml) unless another server is configured.
+    if (-not $env:REGULON_DB_URL) {
+        if (Get-Command docker -ErrorAction SilentlyContinue) {
+            & docker compose up -d --wait
+            if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL baslatilamadi. Docker Desktop acik mi?' }
+        } else {
+            Write-Warning 'Docker bulunamadi. PostgreSQL sunucusu calismiyorsa uygulama veritabanina baglanamaz (README: Gereksinimler).'
+        }
+    }
     # 'clean' on purpose: IDEs (e.g. the VS Code Java extension, which bundles a newer JDK) can write their own
     # class files into target/classes; Maven would then treat them as up to date and package classes that JDK 21
     # cannot load (UnsupportedClassVersionError), leaving the app running without a window.
@@ -18,8 +27,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Backend paketi olusturulamadi.' }
     $desktopArgs = @('-B', '-ntp', '-f', 'desktop/pom.xml', $repo, 'clean', 'javafx:run')
     if ($Database) {
-        $absoluteDatabase = [System.IO.Path]::GetFullPath($Database)
-        $env:REGULON_DATABASE = $absoluteDatabase
+        # Workspace name = PostgreSQL schema (lowercase letters, digits, _), e.g. 'ekip_demo'.
+        $env:REGULON_DATABASE = $Database
     }
     & $maven @desktopArgs
     if ($LASTEXITCODE -ne 0) { throw 'Masaustu uygulamasi baslatilamadi.' }

@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Base class for characterization tests: every test gets a fresh SQLite workspace in a temporary folder,
+ * Base class for characterization tests: every test gets a fresh PostgreSQL workspace (its own schema; see TestDatabase), a temporary folder for files,
  * an administrator session and helpers that drive the backend only through its public services.
  */
 public abstract class BackendTest {
@@ -39,7 +39,7 @@ public abstract class BackendTest {
 
     @BeforeEach
     void openWorkspace() {
-        config = new DatabaseConfig(folder.resolve("regulon.db"), 5000);
+        config = TestDatabase.fresh();
         backend = Backend.initialize(config);
         backend.auth().bootstrapAdmin("admin", PASSWORD.clone());
         admin = backend.auth().authenticate("admin", PASSWORD.clone());
@@ -48,6 +48,7 @@ public abstract class BackendTest {
     @AfterEach
     void closeWorkspace() {
         try { backend.auth().logout(admin); } catch (RuntimeException ignored) { /* session may be invalidated by the test */ }
+        TestDatabase.drop(config);
     }
 
     // ------------------------------------------------------------------ assertions
@@ -55,7 +56,7 @@ public abstract class BackendTest {
     /** Asserts the call fails with a {@link RegulonException} of the given code and returns it for further checks. */
     protected static RegulonException fails(ErrorCode code, Executable call) {
         var failure = assertThrows(RegulonException.class, call);
-        assertEquals(code, failure.code(), () -> "Unexpected error code; message: " + failure.getMessage());
+        assertEquals(code, failure.code(), () -> "Unexpected error code; message: " + failure.getMessage() + "; cause: " + failure.getCause());
         return failure;
     }
 

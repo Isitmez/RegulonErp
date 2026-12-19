@@ -71,7 +71,7 @@ public final class FulfillmentRepository {
     }
 
     public void delivered(Connection c, long id) throws SQLException {
-        Sql.update(c, "UPDATE shipment_delivery SET delivered_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE shipment_id=?", id);
+        Sql.update(c, "UPDATE shipment_delivery SET delivered_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE shipment_id=?", id);
     }
 
     // ------------------------------------------------------------------ audit & timeline

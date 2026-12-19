@@ -25,7 +25,7 @@ public final class OrderRepository {
 
     public List<CustomerOrder> search(Connection c, String number, Long customerId, OrderStatus status, int limit, int offset) throws SQLException {
         return Sql.list(c, """
-                SELECT * FROM customer_orders WHERE (? IS NULL OR instr(upper(order_number), upper(?)) > 0)
+                SELECT * FROM customer_orders WHERE (? IS NULL OR strpos(upper(order_number), upper(?)) > 0)
                 AND (? IS NULL OR customer_id=?) AND (? IS NULL OR status=?) ORDER BY id LIMIT ? OFFSET ?
                 """, OrderRepository::map, number, number, customerId, customerId, status, status, limit, offset);
     }

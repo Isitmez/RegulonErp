@@ -171,7 +171,7 @@ public final class BundleRepository {
         return Sql.list(c, """
                 SELECT op.id, op.code, op.name, sl.code, count(*), sum(s.quantity), sum(s.rejected), sum(s.quantity * s.sam_milli), sum(s.pay_minor)
                 FROM bundle_scans s JOIN operators op ON op.id=s.operator_id LEFT JOIN sewing_lines sl ON sl.id=op.line_id
-                WHERE s.work_date BETWEEN ? AND ? GROUP BY op.id ORDER BY op.code""",
+                WHERE s.work_date BETWEEN ? AND ? GROUP BY op.id, sl.code ORDER BY op.code""",
                 r -> new Payroll.OperatorPay(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getLong(5), r.getLong(6), r.getLong(7),
                         r.getLong(8), r.getLong(9)), from, to);
     }

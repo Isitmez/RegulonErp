@@ -115,7 +115,7 @@ public final class RegulonDesktop extends Application {
 
     @Override public void start(Stage stage) {
         var database = getParameters().getNamed().getOrDefault("database", System.getenv().getOrDefault("REGULON_DATABASE", ""));
-        open(stage, database.isBlank() ? DatabaseConfig.defaultConfig() : new DatabaseConfig(Path.of(database), 5000));
+        open(stage, database.isBlank() ? DatabaseConfig.defaultConfig() : DatabaseConfig.forSchema(database.strip()));
     }
 
     void open(Stage stage, DatabaseConfig configuration) { open(stage, configuration, 1440, 900); }
@@ -124,7 +124,7 @@ public final class RegulonDesktop extends Application {
     void open(Stage stage, DatabaseConfig configuration, double width, double height) {
         this.stage = stage;
         config = configuration; home = configuration;
-        images = new ProductImages(config.file());
+        images = new ProductImages(config);
         stage.setTitle("REGULON - Textile Production Management");
         stage.setMinWidth(1120); stage.setMinHeight(740);
         for (String w : List.of("Regular", "SemiBold", "Bold", "ExtraBold"))
@@ -175,7 +175,7 @@ public final class RegulonDesktop extends Application {
             char[] secret = password.getText().toCharArray();
             password.clear(); repeat.clear();
             DatabaseConfig selected = example
-                    ? new DatabaseConfig(home.file().getParent().resolve("demos").resolve("demo-" + UUID.randomUUID() + ".db"), 5000)
+                    ? home.withSchema(com.regulon.common.infrastructure.database.Workspaces.newName("demo"))
                     : config;
             Callable<LoginResult> work = () -> {
                 try {
@@ -220,8 +220,8 @@ public final class RegulonDesktop extends Application {
             message.setText("");
         });
         message = label("", "error"); message.setWrapText(true);
-        var location = label("Workspace - " + config.file().getFileName(), "path-label"); location.setTooltip(new Tooltip(config.file().toString()));
-        // Restoring a backup needs no sign-in: it writes a NEW workspace file (with its product photos) and switches to it.
+        var location = label("Workspace - " + config.schema(), "path-label"); location.setTooltip(new Tooltip(config.describe()));
+        // Restoring a backup needs no sign-in: it creates a NEW workspace (with its product photos) and switches to it.
         var restore = button("Restore backup…", "secondary", () -> restoreFromLogin(location)); restore.setId("login-restore");
         var workspaceSpace = new Region(); HBox.setHgrow(workspaceSpace, Priority.ALWAYS);
         var workspaceBar = new HBox(10, location, workspaceSpace, restore); workspaceBar.setAlignment(Pos.CENTER_LEFT);
@@ -235,44 +235,37 @@ public final class RegulonDesktop extends Application {
 
     private void restoreFromLogin(Label locationLabel) {
         var openChooser = new javafx.stage.FileChooser();
-        openChooser.setTitle("Select REGULON backup (.db) to restore");
-        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("REGULON backup (*.db)", "*.db"));
+        openChooser.setTitle("Select REGULON backup to restore");
+        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("REGULON backup (*.regulon-backup)", "*.regulon-backup"));
+        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("All files", "*.*"));
         var sourceFile = openChooser.showOpenDialog(stage);
         if (sourceFile == null) return;
-        var saveChooser = new javafx.stage.FileChooser();
-        saveChooser.setTitle("Choose new workspace file for the restored backup");
-        if (config.file().getParent() != null && java.nio.file.Files.isDirectory(config.file().getParent())) {
-            saveChooser.setInitialDirectory(config.file().getParent().toFile());
-        }
-        saveChooser.setInitialFileName("restored-" + java.time.LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
-        saveChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("SQLite workspace (*.db)", "*.db"));
-        var targetFile = saveChooser.showSaveDialog(stage);
-        if (targetFile == null) return;
-        Path backupPath = sourceFile.toPath(), destinationPath = targetFile.toPath();
+        Path backupPath = sourceFile.toPath();
+        var destination = home.withSchema(com.regulon.common.infrastructure.database.Workspaces.newName("restored"));
         boolean encrypted;
         try { encrypted = com.regulon.maintenance.infrastructure.BackupEncryption.isEncrypted(backupPath); }
         catch (java.io.IOException unreadable) { showNotice("The selected backup file cannot be read."); return; }
-        if (!encrypted) { restore(backupPath, destinationPath, null, locationLabel); return; } // plain backup from an earlier version
+        if (!encrypted) { restore(backupPath, destination, null, locationLabel); return; } // refused with a clear message (e.g. an old SQLite backup)
         new EntryForm(stage, "Restore encrypted backup")
                 .note("Enter the password that was chosen when this backup was created.")
                 .secret("password", "Backup password")
-                .show().ifPresent(v -> restore(backupPath, destinationPath, v.secret("password"), locationLabel));
+                .show().ifPresent(v -> restore(backupPath, destination, v.secret("password"), locationLabel));
     }
 
-    private void restore(Path backupPath, Path destinationPath, char[] password, Label locationLabel) {
+    private void restore(Path backupPath, DatabaseConfig destination, char[] password, Label locationLabel) {
         run(() -> {
             try {
-                Path restored = com.regulon.maintenance.application.BackupService.restore(backupPath, password, new DatabaseConfig(destinationPath, 5000));
+                DatabaseConfig restored = com.regulon.maintenance.application.BackupService.restore(backupPath, password, destination);
                 ProductImages.copyAssets(backupPath, restored);
                 return restored;
             } finally { if (password != null) Arrays.fill(password, '\0'); }
         }, restored -> {
-            config = new DatabaseConfig(restored, 5000); home = config;
-            images = new ProductImages(config.file());
+            config = restored; home = config;
+            images = new ProductImages(config);
             demo = false;
-            locationLabel.setText("Workspace - " + config.file().getFileName());
-            locationLabel.setTooltip(new Tooltip(config.file().toString()));
-            showNotice("Backup and product photos restored to " + restored.getFileName() + ". Sign in with an account from that backup.");
+            locationLabel.setText("Workspace - " + config.schema());
+            locationLabel.setTooltip(new Tooltip(config.describe()));
+            showNotice("Backup and product photos restored to workspace " + restored.schema() + ". Sign in with an account from that backup.");
         });
     }
 
@@ -288,7 +281,7 @@ public final class RegulonDesktop extends Application {
     private void adopt(LoginResult result) {
         backend = result.backend(); session = result.session(); config = result.config();
         username = result.username(); demo = result.demo(); queries = new DesktopQueries(backend); permissions = result.permissions();
-        images = new ProductImages(config.file()); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
+        images = new ProductImages(config); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
     }
 
     /** Dev tools (screenshot/video tours): adopt an already authenticated session and open the shell without the entrance. */
@@ -567,7 +560,7 @@ public final class RegulonDesktop extends Application {
         var currentBackend = backend; var currentSession = session;
         run(() -> { currentBackend.auth().logout(currentSession); return true; }, ignored -> {
             session = null; backend = null; queries = null;
-            if (demo) { config = home; images = new ProductImages(home.file()); demo = false; } // back to the real workspace
+            if (demo) { config = home; images = new ProductImages(home); demo = false; } // back to the real workspace
             login();
         });
     }

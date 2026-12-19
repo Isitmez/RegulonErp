@@ -2,7 +2,8 @@ package com.regulon;
 
 import com.regulon.common.infrastructure.database.DatabaseConfig;
 import com.regulon.common.infrastructure.database.MigrationRunner;
-import com.regulon.common.infrastructure.database.SqliteConnectionFactory;
+import com.regulon.common.infrastructure.database.PostgresConnectionFactory;
+import com.regulon.common.infrastructure.database.Workspaces;
 import com.regulon.common.infrastructure.database.TransactionManager;
 import com.regulon.security.application.AuthService;
 import com.regulon.security.application.Authorization;
@@ -87,7 +88,7 @@ public final class Backend {
     private final com.regulon.numbering.Numbering numbering;
     private final com.regulon.accounting.application.AccountingService accounting;
 
-    private Backend(TransactionManager transactions,SqliteConnectionFactory connections) {
+    private Backend(TransactionManager transactions,PostgresConnectionFactory connections) {
         this.transactions = transactions;
         var securityRepository = new SecurityRepository();
         var clock = Clock.systemUTC();
@@ -157,7 +158,8 @@ public final class Backend {
     }
 
     public static Backend initialize(DatabaseConfig config) {
-        var connections = new SqliteConnectionFactory(config);
+        Workspaces.ensure(config);
+        var connections = new PostgresConnectionFactory(config);
         var transactions = new TransactionManager(connections);
         MigrationRunner.standard(transactions).migrate();
         return new Backend(transactions,connections);

@@ -1,5 +1,6 @@
 package com.regulon.inventory;
 
+import com.regulon.support.TestDatabase;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.inventory.domain.MaterialCategory;
 import com.regulon.inventory.domain.MaterialSpec;
@@ -36,7 +37,7 @@ class ShadeTest extends BackendTest {
         lot(data, data.warehouse(), "DL-2", "R1", 1_000, null);
         fails(ErrorCode.BUSINESS_RULE, () -> lot(data, data.warehouse(), "DL-2", "R1", 1_000, "NAVY-2"));
         fails(ErrorCode.INVALID_INPUT, () -> lot(data, data.warehouse(), "DL-3", "R1", 1_000, "x".repeat(41)));
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var st = c.createStatement()) {
+        try (var c = TestDatabase.connect(config); var st = c.createStatement()) {
             var err = assertThrows(java.sql.SQLException.class, () -> st.executeUpdate("UPDATE stock_lot_shades SET shade='OTHER'"));
             assertTrue(err.getMessage().contains("immutable"), err.getMessage());
         }
@@ -122,7 +123,7 @@ class ShadeTest extends BackendTest {
         var cut2 = backend.cutting().create(admin, "CUT-2", w.production(), 5);
         backend.cutting().allocate(admin, cut1.id(), a, 7_500);
         long reservation = backend.inventory().reserve(admin, key(), "TEST", b, 1_000).id();
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var st = c.createStatement()) {
+        try (var c = TestDatabase.connect(config); var st = c.createStatement()) {
             var err = assertThrows(java.sql.SQLException.class, () -> st.executeUpdate(
                     "INSERT INTO cutting_allocations(cutting_record_id, lot_id, reservation_id, quantity) VALUES (" + cut2.id() + "," + b + "," + reservation + ",1000)"));
             assertTrue(err.getMessage().contains("Mixed shade requires an approval"), err.getMessage());

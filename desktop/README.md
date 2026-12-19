@@ -36,10 +36,10 @@ Kod güncellendiğinde açık eski pencere kendiliğinden yenilenmez; kapatıp b
 - **İlk kurulum:** Henüz kullanıcısı olmayan çalışma alanında ilk yönetici hesabını oluşturur. Kullanıcı adını ve 12–128 karakterlik parolayı siz belirlersiniz.
 - **Örnek sistem:** Ayrı bir yeni dosyada örnek ERP akışını oluşturur. Kullanıcı adı `demo-admin`; parola ekranda sizin belirlediğiniz paroladır. Hazır/gizli ortak parola yoktur. Bu seçenek her kullanıldığında yeni demo oluşturur.
 
-Varsayılan veritabanı `%LOCALAPPDATA%\Regulon\regulon-v2.db` konumundadır. Örnek dosyalar seçili veritabanının üst klasöründeki `demos/demo-<UUID>.db` altında tutulur. Dosyanın tam yolu çalışma alanı etiketinin ipucunda görülür. Önceden oluşturulmuş demo veya farklı bir çalışma alanı için:
+Varsayılan çalışma alanı PostgreSQL'deki `regulon` şemasıdır; örnek sistem her seferinde yeni bir `demo_…` şeması açar. Şemanın adı ve sunucusu giriş ekranındaki çalışma alanı etiketinde ve ipucunda görülür. Önceden oluşturulmuş demo veya farklı bir çalışma alanı için:
 
 ```powershell
-.\start-desktop.ps1 -Database 'C:\calisma alani\regulon.db'
+.\start-desktop.ps1 -Database 'calisma_alani'
 ```
 
 Betik yolu alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınca eski ortam değerini geri yükler. Giriş yapılana kadar veritabanı açılmaz. Mevcut çalışma verileri demo oluştururken değiştirilmez. Başarısız bir demo dosyası tanı için kalabilir; tekrar deneme yeni dosya kullanır.
@@ -85,7 +85,7 @@ Demo tişörtü için [örnek ürün görseli](src/main/resources/com/regulon/de
 
 Kendi fotoğrafınızı eklemek için **Ürünler → ürünü seç → Ürünü / fotoğrafı düzenle** yolunu kullanın. PNG/JPEG, en fazla 10 MB ve 4096 × 4096 piksel kabul edilir. Hatalı dosya geçerli fotoğrafın yerine yazılmaz. Görseller seçili veritabanının yanında `desktop-assets/<veritabanı dosyası>.images/<ürün kimliği>.photo` altında tutulur; farklı çalışma alanlarının fotoğrafları ayrıdır. Ürün kimlikleri uygulama tarafından yönetilir.
 
-Fotoğraflar backend ürün şemasına eklenmemiş yerel yan dosyalardır. Mevcut SQLite yedeği bu dosyaları içermez; çalışma alanını taşırken ilgili `desktop-assets` klasörünü de ayrıca taşıyın. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
+Fotoğraflar backend ürün şemasına eklenmemiş yerel yan dosyalardır. Fotoğraflar `%LOCALAPPDATA%\Regulon\desktop-assets\<şema>.images` altındadır; şifreli yedek bu dosyaları içermez, yedek alınırken yedek dosyasının yanındaki `desktop-assets` klasörüne kopyalanır ve geri yüklemede oradan geri alınır. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
 
 ## Mimari ve sınırlar
 
@@ -93,7 +93,7 @@ Fotoğraflar backend ürün şemasına eklenmemiş yerel yan dosyalardır. Mevcu
 
 Miktarlar binde birlik tam sayılardan, para kuruştan kayıpsız çevrilir. Formlarda binlik ayırıcı kullanılmaz; miktarlar en fazla üç, para iki ondalık basamak kabul eder. Kumaş kartları yalnızca metre birimli tüketimleri toplar. Maliyet kaydı yokluğu sıfır maliyet sayılmaz. Tarih/saatler TSİ olarak biçimlendirilir.
 
-Rapordaki LAN/sunucu/PostgreSQL önerisi mevcut yerel Java/SQLite mimarisinden farklıdır. Bu çalışma çok bilgisayarlı ortak kullanım, web sunucusu veya tanıtım sitesi eklemez. İade/düzeltme, alıcıya teslim takibi ve fason entegrasyonu güncel iş akışları belgesinde açıklanır. Otomatik çizelgeleme, muhasebe, genel sistem ayarları ve satış siparişine doğrudan bağlı satın alma ilişkisi kapsam dışıdır. Yedekten geri dönüş uygulama kapalıyken yeni dosyaya yapılan mevcut bakım işlemi olarak kalır. Henüz Windows kurulum paketi veya bağımsız yürütülebilir JAR üretilmez.
+Veritabanı PostgreSQL'dir; her geliştirici kendi Docker sunucusunu kullanır. Bu çalışma çok bilgisayarlı ortak kullanım, web sunucusu veya tanıtım sitesi eklemez. İade/düzeltme, alıcıya teslim takibi ve fason entegrasyonu güncel iş akışları belgesinde açıklanır. Otomatik çizelgeleme, muhasebe, genel sistem ayarları ve satış siparişine doğrudan bağlı satın alma ilişkisi kapsam dışıdır. Yedekten geri dönüş giriş ekranından, her zaman yeni bir çalışma alanına (şemaya) yapılır. Henüz Windows kurulum paketi veya bağımsız yürütülebilir JAR üretilmez.
 
 ## Derleme
 

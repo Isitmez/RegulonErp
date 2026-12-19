@@ -8,6 +8,7 @@ import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 import java.io.IOException;
 import java.nio.file.*;
+import com.regulon.common.infrastructure.database.DatabaseConfig;
 import java.util.HashMap;
 import java.util.Map;
 import javax.imageio.ImageIO;
@@ -19,7 +20,14 @@ final class ProductImages {
     private static final class Sample {
         private static final Image IMAGE = new Image(ProductImages.class.getResource("images/sample-tshirt.png").toExternalForm(), 420, 480, true, true);
     }
-    ProductImages(Path database) { directory = database.getParent().resolve("desktop-assets").resolve(database.getFileName() + ".images"); }
+    ProductImages(DatabaseConfig workspace) { directory = workspaceDirectory(workspace); }
+
+    /** Photos of a workspace live on this computer, beside Regulon's other local files: one folder per workspace. */
+    static Path workspaceDirectory(DatabaseConfig workspace) {
+        String local = System.getenv("LOCALAPPDATA");
+        Path data = local != null && !local.isBlank() ? Path.of(local) : Path.of(System.getProperty("user.home"), ".local", "share");
+        return data.resolve("Regulon").resolve("desktop-assets").resolve(workspace.schema() + ".images");
+    }
 
     Image sample() { return Sample.IMAGE; }
     Node thumbnail(long product, String code, double size) {
@@ -67,16 +75,18 @@ final class ProductImages {
     }
     void invalidate(long product) { cache.remove(product); }
 
-    static Path assetsDirectory(Path database) {
-        Path normalized = database.toAbsolutePath().normalize();
+    /** Photos copied beside a backup file, in {@code desktop-assets/<backup file name>.images}. */
+    static Path assetsDirectory(Path backup) {
+        Path normalized = backup.toAbsolutePath().normalize();
         return normalized.getParent().resolve("desktop-assets").resolve(normalized.getFileName() + ".images");
     }
 
     /** Copies this workspace's photos beside a backup file so that a restore can bring them back. */
-    void exportTo(Path targetDatabase) throws IOException { copyDirectory(directory, assetsDirectory(targetDatabase)); }
+    void exportTo(Path backup) throws IOException { copyDirectory(directory, assetsDirectory(backup)); }
 
-    static void copyAssets(Path sourceDatabase, Path targetDatabase) throws IOException {
-        copyDirectory(assetsDirectory(sourceDatabase), assetsDirectory(targetDatabase));
+    /** Brings the photos saved beside a backup file into the restored workspace. */
+    static void copyAssets(Path backup, DatabaseConfig restored) throws IOException {
+        copyDirectory(assetsDirectory(backup), workspaceDirectory(restored));
     }
 
     private static void copyDirectory(Path sourceDir, Path targetDir) throws IOException {

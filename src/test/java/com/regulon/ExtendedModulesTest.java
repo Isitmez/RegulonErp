@@ -1,5 +1,6 @@
 package com.regulon;
 
+import com.regulon.support.TestDatabase;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.infrastructure.database.DatabaseConfig;
 import com.regulon.cutting.domain.CuttingConsumptionInput;
@@ -178,12 +179,12 @@ class ExtendedModulesTest extends BackendTest {
     void backupCreatesAnOpenableCopy() {
         masterData();
         char[] backupPassword = "backup-passphrase-01".toCharArray();
-        var target = folder.resolve("backups").resolve("copy.db");
+        var target = folder.resolve("backups").resolve("copy.regulon-backup");
         var created = backend.backups().create(admin, target, backupPassword.clone());
         assertTrue(Files.exists(created));
         var copy = com.regulon.maintenance.application.BackupService.restore(created, backupPassword.clone(),
-                new DatabaseConfig(folder.resolve("restored.db"), 5000));
-        var restored = Backend.initialize(new DatabaseConfig(copy, 5000));
+                TestDatabase.sibling(config));
+        var restored = Backend.initialize(copy);
         var session = restored.auth().authenticate("admin", PASSWORD.clone());
         assertEquals(1, restored.customers().list(session).size());
         restored.auth().logout(session);
