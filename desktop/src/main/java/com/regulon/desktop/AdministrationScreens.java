@@ -1,6 +1,7 @@
 package com.regulon.desktop;
 
 import com.regulon.security.application.AuthService;
+import com.regulon.common.domain.RegulonException;
 import com.regulon.security.domain.*;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -125,7 +126,15 @@ final class AdministrationScreens {
         content.setStyle("-fx-padding: 20;"); content.setPrefWidth(680);
         dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().lookupButton(save).addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-            String problem = username.getText().isBlank() ? "Enter a username." : password.getText().length() < 12 ? "The password needs at least 12 characters."
+            try {
+                AuthService.normalizeUsername(username.getText());
+            } catch (RegulonException invalidName) {
+                error.setText(username.getText().isBlank() ? "Enter a username." : Display.error(invalidName));
+                event.consume();
+                username.requestFocus();
+                return;
+            }
+            String problem = password.getText().length() < 12 ? "The password needs at least 12 characters."
                     : !password.getText().equals(confirm.getText()) ? "The passwords do not match." : chosen(boxes).isEmpty() ? "Choose at least one role." : null;
             if (problem != null) { error.setText(problem); event.consume(); }
         });

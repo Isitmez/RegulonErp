@@ -246,7 +246,7 @@ public final class AuthService implements AuthServiceApi {
         return transactions.inTransaction(connection -> authorization.permissions(connection, session));
     }
 
-    private static String normalizeUsername(String username) {
+    public static String normalizeUsername(String username) {
         if (username == null) throw new RegulonException(ErrorCode.INVALID_INPUT, "Username is required");
         String normalized = username.strip().toLowerCase(Locale.ROOT);
         if (!normalized.matches("[a-z0-9._-]{3,64}")) {
