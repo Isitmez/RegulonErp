@@ -42,7 +42,7 @@ Varsayılan çalışma alanı PostgreSQL'deki `regulon` şemasıdır; örnek sis
 .\start-desktop.ps1 -Database 'calisma_alani'
 ```
 
-**Sunucu seçimi:** Giriş ekranındaki **Server…** başka bir bilgisayardaki PostgreSQL sunucusunu kaydeder (adres, port, veritabanı, kullanıcı, parola); ayar yalnızca bağlantı kurulursa saklanır. Öncelik sırası: `REGULON_DB_URL` ortam değişkeni, Server… ile kaydedilen sunucu, bu bilgisayar (`localhost:5433/regulon`, `regulon`/`regulon`). Sunucu laptopun hazırlanması: [kök README](../README.md#bir-laptopu-sunucu-yapmak).
+**Sunucu seçimi:** Giriş ekranındaki **Server…** başka bir bilgisayardaki PostgreSQL sunucusunu kaydeder (adres, port, veritabanı, kullanıcı, parola); ayar yalnızca bağlantı kurulursa saklanır. Öncelik sırası: `REGULON_SERVER_URL` ([ortak ERP sunucusu](../docs/ortak-erp.md); bu düğme o zaman görünmez), `REGULON_DB_URL` ortam değişkeni, Server… ile kaydedilen sunucu, bu bilgisayar (`localhost:5433/regulon`, `regulon`/`regulon`). Sunucu laptopun hazırlanması: [kök README](../README.md#bir-laptopu-sunucu-yapmak).
 
 Betik çalışma alanının adını alt sürece `REGULON_DATABASE` ortam değişkeniyle iletir; kapanınca eski ortam değerini geri yükler. Giriş yapılana kadar veritabanı açılmaz. Mevcut çalışma verileri demo oluştururken değiştirilmez. Başarısız bir demonun şeması tanı için kalabilir; tekrar deneme yeni şema kullanır.
 
@@ -87,7 +87,7 @@ Demo tişörtü için [örnek ürün görseli](src/main/resources/com/regulon/de
 
 Kendi fotoğrafınızı eklemek için **Ürünler → ürünü seç → Ürünü / fotoğrafı düzenle** yolunu kullanın. PNG/JPEG, en fazla 10 MB ve 4096 × 4096 piksel kabul edilir. Hatalı dosya geçerli fotoğrafın yerine yazılmaz. Farklı çalışma alanlarının fotoğrafları ayrıdır. Ürün kimlikleri uygulama tarafından yönetilir.
 
-Fotoğraflar veritabanında değil, eklendikleri bilgisayarda `%LOCALAPPDATA%\Regulon\desktop-assets\<şema>.images\<ürün kimliği>.photo` olarak durur (başka bir sunucuda klasör adına sunucu adresi de eklenir); aynı sunucuya bağlanan diğer bilgisayarlarda görünmez. Şifreli yedek bu dosyaları içermez; yedek alınırken yedek dosyasının yanındaki `desktop-assets` klasörüne kopyalanır ve geri yüklemede oradan geri alınır. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
+Ortak ERP sunucusunda fotoğraflar veritabanındadır. Veritabanına doğrudan bağlanıldığında ise eklendikleri bilgisayarda `%LOCALAPPDATA%\Regulon\desktop-assets\<şema>.images\<ürün kimliği>.photo` olarak durur (başka bir sunucuda klasör adına sunucu adresi de eklenir); aynı sunucuya bağlanan diğer bilgisayarlarda görünmez. Şifreli yedek bu dosyaları içermez; yedek alınırken yedek dosyasının yanındaki `desktop-assets` klasörüne kopyalanır ve geri yüklemede oradan geri alınır. Örnek görselin üretim istemi ve gerçek pencere görüntüleri [güncel iş akışları rehberinde](../docs/completed-workflows.md) bulunur.
 
 ## Mimari ve sınırlar
 

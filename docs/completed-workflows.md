@@ -1,6 +1,6 @@
 # Tamamlanan ERP iş akışları
 
-Güncel durum: 15 Kasım 2026. Arayüz İngilizcedir. Mevcut V001–V007 migration dosyaları değiştirilmedi; yeni akışlar V008 ile eklenir.
+Arayüz İngilizcedir. Şema sürümleri [mimari belgesinde](architecture.md#schema) listelenir.
 
 | Menü / ekran | Kullanım |
 | --- | --- |

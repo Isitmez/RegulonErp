@@ -1,20 +1,31 @@
 # REGULON · Tekstil Üretim Yönetimi
 
-Siparişten sevkiyata tekstil üretimini takip eden Java 21 / PostgreSQL uygulaması.
-Backend ayrı bir Java kütüphanesidir; masaüstü arayüz JavaFX ile geliştirilmiştir.
-Veriler PostgreSQL 16 sunucusunda durur: her geliştirici kendi bilgisayarındaki Docker sunucusunu kullanır,
-[Docker olmadan çalışır](#docker-olmadan-çalıştırmak) veya ekip [bir laptopu sunucu yapar](#bir-laptopu-sunucu-yapmak).
+Siparişten sevkiyata ve faturaya kadar tekstil üretimini takip eden masaüstü ERP uygulaması. Java 21, JavaFX ve
+PostgreSQL ile geliştirilmiştir; Spring veya ORM kullanılmaz. Arayüz İngilizcedir.
 
-Yeni modüller ve kullanım: [Tamamlanan ERP iş akışları](docs/completed-workflows.md).
+**Öne çıkanlar**
 
-**Atölye:** Kesimde pastal planı (beden oranı, kat, pastal boyu, kumaş ihtiyacı, top sonu iadesi, kesim föyü PDF), dikimde bantlar ve günlük çıktı tablosu (verim, hedef), stokta minimum seviyeler ve rulo bazında sayım, maliyette plan–gerçekleşen karşılaştırması. Tasarım: [docs/superpowers/specs/2026-11-30-shop-floor-design.md](docs/superpowers/specs/2026-11-30-shop-floor-design.md). Sunum akışı: [demo senaryosu](docs/demo-senaryosu.md).
+- **Tekstil ana verisi:** kumaş ve aksesuar kartları (örgü/dokuma tipi, gramaj, en, çekme, elyaf içeriği), renk kartelası,
+  beden setleri; ürün kartında teknik föy, beden × renk varyantları, ölçü tablosu ve beden bazlı reçete.
+- **Sipariş ve satın alma:** beden × renk tablosuyla sipariş (Excel'den yapıştırılabilir), dövizli fiyat listeleri ve marj,
+  malzeme ihtiyacı, eksikler için satın alma önerisi, rulo bazında mal kabul ve kumaş tonu takibi.
+- **Üretim:** planlama, kesimde pastal planı ve kesim föyü (PDF), dikim bantları ve verim, QR kodlu demet takibi ve parça
+  başı ücret, dikim hattı için TV ekranı, hat dengeleme, AQL kalite denetimi, fason işler.
+- **Stok ve sevkiyat:** çok depolu stok, transfer, minimum seviyeler, sayım, çeki listesi, teslimat takibi, iade ve tamir.
+- **Finans ve raporlar:** satış ve tedarikçi faturaları, tahsilat/ödeme, cari hesap, plan–gerçekleşen maliyet, dönem
+  raporları ve kumaştan siparişe izlenebilirlik; tablolar PDF ve Excel'e aktarılır.
+- **Yönetim:** [rol bazlı yetkiler](#roller), işlem geçmişi, güvenlik kaydı ve şifreli yedek (AES-256).
 
-**Tekstil ana verisi:** Master Data altında kumaş/aksesuar kartları (örme/dokuma, örgü tipi, gramaj, en, çekme, elyaf içeriği %), renk kartelası ve beden setleri; Products altında sekmeli ürün kartı (teknik föy, beden × renk varyant üretimi, ölçü tablosu, beden bazlı reçete). Tasarım: [docs/superpowers/specs/2026-11-30-textile-master-data-design.md](docs/superpowers/specs/2026-11-30-textile-master-data-design.md).
+**Çalışma şekilleri**
 
-**Fatura ve cari hesap:** Onaylanmış siparişten satış faturası, satın alma siparişine tedarikçi faturası; tahsilat, ödeme ve müşteri/tedarikçi bakiyeleri (**Invoices & Accounts**, TRY defter). **Kumaş tonu:** mal kabulünde lot tonu; bir siparişte farklı ton yalnızca nedenli onayla kesilir. **Transfer iptali** ve **şifreli yedekleme** (AES-256, giriş ekranından geri yükleme). Kurallar: [Tamamlanan ERP iş akışları](docs/completed-workflows.md).
+| Şekil | Ne zaman | Kurulum |
+| --- | --- | --- |
+| Tek bilgisayar | Geliştirme ve sunum | [Hızlı başlangıç](#hızlı-başlangıç) (Docker) veya [Docker olmadan](#docker-olmadan-çalıştırmak) |
+| Ortak veritabanı | Güvenilen ağda birkaç laptop | [Bir laptopu sunucu yapmak](#bir-laptopu-sunucu-yapmak) |
+| Ortak ERP sunucusu | Çalışanlar yalnızca kendi hesabıyla, HTTPS ile bağlanır | [Ortak ERP rehberi](docs/ortak-erp.md) |
 
-
-Ortak işyeri kurulumu ve çalışan hesapları için [LAN pilot rehberini](docs/ortak-erp.md) izleyin.
+Kurallar ve ekranlar: [iş akışları](docs/completed-workflows.md) · [demo senaryosu](docs/demo-senaryosu.md) ·
+[masaüstü rehberi](desktop/README.md)
 
 ## Gereksinimler
 
@@ -95,8 +106,8 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 Yalnızca o terminal oturumu için: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
 
-Betik her açılışta `clean` ile derler. Böylece IDE'lerin (ör. VS Code Java eklentisi) `target/classes` içine farklı bir
-Java sürümüyle yazdığı sınıf dosyaları kullanılmaz; aksi halde uygulama pencere açmadan takılabilir.
+Betik her açılışta temiz derler ve kendi klasörünü (`target/start`) kullanır; böylece açık bir IDE'nin (ör. VS Code Java
+eklentisi) `target/classes` içine yazdığı dosyalar derlemeyi bozmaz.
 
 ## Docker olmadan çalıştırmak
 
@@ -222,17 +233,29 @@ kaldırmak tek başına yetmeyebilir.
 
 ## İçerik
 
-Ürün/fotoğraf/varyant yönetimi, müşteriler, siparişler, reçete ve malzeme ihtiyacı,
-satın alma, stok/depolar, üretim planlama, kesim, dikim, kalite, maliyet,
-sevkiyat, raporlar ve rol tabanlı kullanıcı yönetimi bulunur.
+Menü grupları: **Overview** (Home, Products, Orders), **Supply chain** (Material Requirements, Purchasing, Inventory &
+Warehouses, Warehouse Transfers), **Production** (Production Planning, Cutting, Sewing, Shop Floor, Quality Control,
+Subcontracting, Costing), **Delivery** (Shipments, Delivery Tracking, Returns & Rework), **Finance** (Invoices & Accounts)
+ve **Workspace** (Reports, Model & Collections, Activity History, Master Data, Administration). Her ekranın işlemleri ve
+sınırları [masaüstü rehberinde](desktop/README.md) açıklanır.
 
-Ana sayfa genel özet ve son siparişleri gösterir. Ürün ekleme yolu
-**Ürünler → + Yeni ürün → Fotoğraf seç** şeklindedir. İşlemler ve mevcut
-sınırlar [masaüstü rehberinde](desktop/README.md) açıklanır.
+### Roller
+
+Bir kullanıcıya birden çok rol verilebilir. Bütün roller operasyon kayıtlarını okuyabilir; yazma yetkileri şöyledir:
+
+| Rol | Yapabildikleri |
+| --- | --- |
+| Administrator | Her şey; kullanıcı yönetimi ve yedekler yalnızca bu roldedir |
+| Production manager | Müşteri, ürün, sipariş, reçete, üretim, maliyet, sevkiyat, malzeme rezervasyonu |
+| Inventory manager | Malzeme, depo, stok, sevkiyat, malzeme rezervasyonu |
+| Purchasing staff | Tedarikçi, satın alma |
+| Quality inspector | Kalite denetimi |
+| Accounting staff | Fatura, tahsilat ve ödeme |
+| Viewer | Yalnızca okuma |
 
 Birden çok bilgisayar aynı PostgreSQL sunucusuna bağlanıp birlikte çalışabilir
-([kurulum](#bir-laptopu-sunucu-yapmak)). Ürün fotoğrafları her bilgisayarın kendi `desktop-assets` klasöründe
-tutulur. Administration'daki **Create backup** yedeği yöneticinin belirlediği 12–128 karakterlik
+([kurulum](#bir-laptopu-sunucu-yapmak)). Bu kullanımda ürün fotoğrafları her bilgisayarın kendi `desktop-assets` klasöründe
+tutulur; [ortak ERP sunucusunda](docs/ortak-erp.md) ise veritabanındadır ve herkes görür. Administration'daki **Create backup** yedeği yöneticinin belirlediği 12–128 karakterlik
 parolayla şifreler (AES-256-GCM) ve fotoğrafları yedek dosyasının yanına kopyalar; giriş ekranındaki
 **Restore backup…** yedeği fotoğraflarıyla yeni bir çalışma alanına geri yükler. Parolası kaybolan yedek
 açılamaz. Ayrıntılar: [yedekleme rehberi](docs/operations.md).
@@ -258,7 +281,7 @@ Java kurulu olmayan kullanıcılar için Java çalışma ortamını içeren kuru
 
 JDK 21 (`jpackage`) ve WiX Toolset 3.x gerekir; `.tools/wix314` içinde taşınabilir kopya varsa o kullanılır. Kurulum
 yönetici izni istemez, `%LOCALAPPDATA%\Regulon Desktop` altına kurulur, Başlat menüsü ve masaüstü kısayolu ekler; önceki
-sürümün üzerine yükseltme olarak kurulur. Kurulum dosyası veritabanı içermez: uygulamanın çalışması için erişilebilir bir
+sürümün dosyalarını yeniler (eski sürüm Windows'un uygulama listesinde görünmeye devam edebilir). Kurulum dosyası veritabanı içermez: uygulamanın çalışması için erişilebilir bir
 PostgreSQL sunucusu gerekir (bu bilgisayarda Docker ile ya da [Docker olmadan](#docker-olmadan-çalıştırmak), veya **Server…** ile seçilen başka bir bilgisayarda). Dosya imzasız olduğu için Windows SmartScreen ilk açılışta uyarı gösterebilir
 (**Ek bilgi → Yine de çalıştır**). Yeni bir kütüphane eklenirse betikteki `$modules` listesini `jdeps --print-module-deps`
 ile güncelleyin; `jdeps`'in göremediği ek modüller betikte yazılıdır, onları silmeyin.
@@ -284,7 +307,8 @@ Satır/dal kapsamı (isteğe bağlı, projeye bağımlılık eklemez; rapor `tar
 mvn -B -ntp "-Dmaven.repo.local=.m2/repository" org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent test org.jacoco:jacoco-maven-plugin:0.8.12:report
 ```
 
-Kod `javac -Xlint:all` ile uyarısız derlenir (2 Aralık 2026: backend 251 test, masaüstü 15 test, satır kapsamı %94,8).
+Son çalıştırma (29 Aralık 2026): backend 269, masaüstü 22 test, hepsi başarılı. Masaüstündeki pencere testi `REGULON_TEST_FX=1` ve
+`REGULON_TEST_DB_URL` ister, yoksa atlanır. Satır kapsamı 2 Aralık 2026 ölçümünde %94,8 idi.
 
 Tüm repository'ler SQL ifadelerini `common/infrastructure/database/Sql.java` yardımcısıyla çalıştırır (`Sql.list`, `Sql.one`, `Sql.number`, `Sql.exists`, `Sql.update`, `Sql.insert`). Yazma işlemlerindeki benzersizlik ihlalleri her yerde tutarlı biçimde `DUPLICATE_OPERATION` hatasına çevrilir.
 
@@ -295,12 +319,15 @@ Tüm repository'ler SQL ifadelerini `common/infrastructure/database/Sql.java` ya
 | `src/main/java/com/regulon` | İş modülleri ve backend servisleri |
 | `src/main/resources/db/migration` | Sıralı PostgreSQL migration dosyaları |
 | `desktop/src` | JavaFX arayüzü ve görseller |
-| `docs` | Mimari, güncel iş akışları ve yedekleme rehberi |
+| `src/main/java/com/regulon/central` | Ortak ERP sunucusu ve istemcisi |
+| `deploy`, `tools/caddy` | Ortak sunucunun HTTPS (Caddy) ayarı ve programı |
+| `docs` | Mimari, iş akışları, demo senaryosu, yedekleme ve ortak ERP rehberleri |
+| `*.ps1` | Başlatma, PostgreSQL kurulumu, ortak sunucu ve kurulum dosyası betikleri |
 
 `target`, `tmp`, `.m2`, `.tools`, yerel veritabanları ve kullanıcı fotoğrafları
 Git dışında tutulur. Kaynaklar, migration'lar ve paketli örnek ürün
 görseli repo içindedir.
 
-Katkı için [CONTRIBUTING.md](CONTRIBUTING.md), teknik ayrıntılar için
+Teknik ayrıntılar için
 [mimari](docs/architecture.md), [masaüstü rehberi](desktop/README.md) ve
 [yedekleme rehberi](docs/operations.md) ile devam edin.
