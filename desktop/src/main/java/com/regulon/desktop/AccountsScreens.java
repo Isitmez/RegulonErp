@@ -32,7 +32,7 @@ final class AccountsScreens {
 
     void show() {
         var content = app.page("Invoices & Accounts", "Sales invoices from confirmed orders, supplier invoices, collections and payments. Balances are in TRY.");
-        boolean manage = app.can(Permission.MANAGE_COSTING);
+        boolean manage = app.can(Permission.MANAGE_ACCOUNTS);
         var invoice = button("+ Sales invoice", "primary", this::issueSalesInvoice); invoice.setId("accounts-invoice");
         var collect = button("Record collection", "secondary", this::recordCollection); collect.setId("accounts-collect");
         var supplierInvoice = button("Supplier invoice", "secondary", this::recordSupplierInvoice); supplierInvoice.setId("accounts-supplier-invoice");

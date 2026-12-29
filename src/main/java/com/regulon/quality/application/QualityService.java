@@ -15,7 +15,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Quality decisions and approved finished stock always share the same transaction. */
-public final class QualityService {
+public final class QualityService implements QualityServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final QualityRepository quality;

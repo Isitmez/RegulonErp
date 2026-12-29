@@ -1,5 +1,6 @@
 package com.regulon.desktop;
 
+import com.regulon.Workspace;
 import com.regulon.Backend;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
@@ -45,12 +46,19 @@ public final class RegulonDesktop extends Application {
     private StackPane root;
     private Label message;
     private BorderPane shell;
-    private Backend backend;
+    private Workspace backend;
+    private java.net.URI server;
+    boolean central() { return server != null; }
     private DesktopQueries queries;
     private Session session;
     private DatabaseConfig config;
     /** The real workspace: demos are created beside it and signing out of a demo returns to it. */
     private DatabaseConfig home;
+    /** Workspace chosen at start (--database); choosing another server opens the same one there. */
+    private String startSchema;
+    private static final java.util.prefs.Preferences SERVER_PREFS = java.util.prefs.Preferences.userNodeForPackage(RegulonDesktop.class).node("server");
+    /** What the Server dialog shows: the values typed last, so that a failed attempt can be corrected. */
+    private ServerSettings databaseServer;
     private String username;
     private boolean demo;
     private boolean closing;
@@ -114,8 +122,10 @@ public final class RegulonDesktop extends Application {
     public static void main(String[] args) { launch(args); }
 
     @Override public void start(Stage stage) {
+        String address = System.getenv("REGULON_SERVER_URL");
+        if (address != null && !address.isBlank()) server = java.net.URI.create(address.strip());
         var database = getParameters().getNamed().getOrDefault("database", System.getenv().getOrDefault("REGULON_DATABASE", ""));
-        open(stage, database.isBlank() ? DatabaseConfig.defaultConfig() : new DatabaseConfig(Path.of(database), 5000));
+        open(stage, ServerSettings.resolve(SERVER_PREFS, System.getenv("REGULON_DB_URL"), database.isBlank() ? DatabaseConfig.DEFAULT_SCHEMA : database.strip()));
     }
 
     void open(Stage stage, DatabaseConfig configuration) { open(stage, configuration, 1440, 900); }
@@ -123,8 +133,8 @@ public final class RegulonDesktop extends Application {
     /** Opens the sign-in screen in a scene of the given size (dev tools render 16:9 frames). */
     void open(Stage stage, DatabaseConfig configuration, double width, double height) {
         this.stage = stage;
-        config = configuration; home = configuration;
-        images = new ProductImages(config.file());
+        config = configuration; home = configuration; startSchema = configuration.schema();
+        images = new ProductImages(config);
         stage.setTitle("REGULON - Textile Production Management");
         stage.setMinWidth(1120); stage.setMinHeight(740);
         for (String w : List.of("Regular", "SemiBold", "Bold", "ExtraBold"))
@@ -165,7 +175,7 @@ public final class RegulonDesktop extends Application {
         repeat.setVisible(false); repeat.setManaged(false);
         var repeatSlot = LoginTransitions.collapsible(repeat); // animates the field and its gap in/out
         var hint = label("Choose Initial setup to create a new workspace.", "form-hint");
-        hint.setWrapText(true);
+        hint.setWrapText(true); hint.setMinHeight(Region.USE_PREF_SIZE); // at the minimum window size the card scrolls instead of cutting the text
         var submit = button("Sign in", "primary", () -> {
             boolean create = setup.isSelected(), example = sample.isSelected();
             if ((create || example) && !password.getText().equals(repeat.getText())) {
@@ -175,13 +185,13 @@ public final class RegulonDesktop extends Application {
             char[] secret = password.getText().toCharArray();
             password.clear(); repeat.clear();
             DatabaseConfig selected = example
-                    ? new DatabaseConfig(home.file().getParent().resolve("demos").resolve("demo-" + UUID.randomUUID() + ".db"), 5000)
+                    ? home.withSchema(com.regulon.common.infrastructure.database.Workspaces.newName("demo"))
                     : config;
             Callable<LoginResult> work = () -> {
                 try {
                     if (example) ErpDemo.run(selected, secret);
-                    var connected = Backend.initialize(selected);
-                    if (create) connected.auth().bootstrapAdmin(account, secret);
+                    Workspace connected = central() ? com.regulon.central.RemoteWorkspace.connect(server) : Backend.initialize(selected);
+                    if (create && !central()) ((Backend) connected).auth().bootstrapAdmin(account, secret);
                     var active = connected.auth().authenticate(account, secret);
                     return new LoginResult(connected, active, selected, account, example || demo, connected.auth().permissions(active));
                 } finally { Arrays.fill(secret, '\0'); }
@@ -214,18 +224,27 @@ public final class RegulonDesktop extends Application {
             password.clear(); repeat.clear();
             LoginTransitions.reveal(repeat, example || first);
             LoginTransitions.swapText(submit, example ? "Create demo workspace" : first ? "Create administrator account" : "Sign in");
-            LoginTransitions.swapText(hint, example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12–128 characters."
+            LoginTransitions.swapText(hint, example ? "A sample 500-shirt workflow will be created in a separate workspace. Choose a password with 12–128 characters."
                     : first ? "For the first administrator account only. Choose a password with 12–128 characters."
                     : "Enter your existing username and password.");
             message.setText("");
         });
-        message = label("", "error"); message.setWrapText(true);
-        var location = label("Workspace - " + config.file().getFileName(), "path-label"); location.setTooltip(new Tooltip(config.file().toString()));
-        // Restoring a backup needs no sign-in: it writes a NEW workspace file (with its product photos) and switches to it.
+        message = label("", "error"); message.setWrapText(true); message.setMinHeight(Region.USE_PREF_SIZE);
+        var location = label("Workspace - " + config.schema(), "path-label"); location.setTooltip(new Tooltip(config.describe()));
+        // Restoring a backup needs no sign-in: it creates a NEW workspace (with its product photos) and switches to it.
         var restore = button("Restore backup…", "secondary", () -> restoreFromLogin(location)); restore.setId("login-restore");
+        var serverButton = button("Server…", "secondary", () -> chooseServer(location)); serverButton.setId("login-server");
         var workspaceSpace = new Region(); HBox.setHgrow(workspaceSpace, Priority.ALWAYS);
-        var workspaceBar = new HBox(10, location, workspaceSpace, restore); workspaceBar.setAlignment(Pos.CENTER_LEFT);
+        var workspaceBar = new HBox(10, location, workspaceSpace, serverButton, restore); workspaceBar.setAlignment(Pos.CENTER_LEFT);
         var tabs = SegmentedSlider.create(new HBox(4, signIn, setup, sample), modes);
+        if (central()) {
+            location.setText(server.getHost());
+            location.setTooltip(new Tooltip(server.toString()));
+            tabs.setVisible(false); tabs.setManaged(false);
+            restore.setVisible(false); restore.setManaged(false);
+            serverButton.setVisible(false); serverButton.setManaged(false);
+            hint.setText("Use the account provided by your administrator.");
+        }
         var form = new VBox(16, label("SIGN IN TO YOUR WORKSPACE", "eyebrow"), title, subtitle, tabs,
                 field("Username", user), field("Password", password), repeatSlot, hint, submit, message, workspaceBar);
         form.setMaxWidth(540); form.setMaxHeight(Region.USE_PREF_SIZE); form.setPadding(new Insets(32, 40, 32, 40));
@@ -233,46 +252,74 @@ public final class RegulonDesktop extends Application {
         root.getChildren().setAll(LoginPresentation.create(form, intro));
     }
 
+    /** Which PostgreSQL server this computer uses; stored only after a successful connection. */
+    private void chooseServer(Label locationLabel) {
+        if (!System.getenv().getOrDefault("REGULON_DB_URL", "").isBlank()) {
+            showNotice("The REGULON_DB_URL environment variable sets the server on this computer. Remove it to choose a server here."); return;
+        }
+        if (databaseServer == null) databaseServer = ServerSettings.load(SERVER_PREFS).orElse(ServerSettings.DEFAULTS);
+        new EntryForm(stage, "Database server")
+                .note("One computer runs the database and the others connect to it over the network. Leave the password empty to keep the current one.")
+                .check("local", "Default server on this computer (Docker, port 5433; ignores the fields below)", false)
+                .text("host", "Server address", databaseServer.host()).text("port", "Port", databaseServer.port())
+                .text("database", "Database", databaseServer.database()).text("user", "User name", databaseServer.user()).secret("password", "Password")
+                .show().ifPresent(v -> {
+                    if (v.checked("local")) {
+                        ServerSettings.forget(SERVER_PREFS); databaseServer = null;
+                        openWorkspace(DatabaseConfig.forSchema(startSchema), locationLabel);
+                        showNotice("Using the default server on this computer (Docker, port 5433)."); return;
+                    }
+                    var password = new String(v.secret("password"));
+                    var typed = new ServerSettings(v.text("host"), v.text("port"), v.text("database"), v.text("user"), password.isEmpty() ? databaseServer.password() : password);
+                    databaseServer = typed;
+                    DatabaseConfig target;
+                    try { target = typed.config(startSchema); } catch (IllegalArgumentException invalid) { message.setText(invalid.getMessage()); return; }
+                    run(() -> com.regulon.common.infrastructure.database.Workspaces.exists(target), ignored -> {
+                        typed.save(SERVER_PREFS);
+                        openWorkspace(target, locationLabel);
+                        showNotice("Connected to " + typed.host() + ". Sign in with an account from that server.");
+                    });
+                });
+    }
+
+    /** Makes a workspace the real one while the sign-in screen is open. */
+    private void openWorkspace(DatabaseConfig workspace, Label locationLabel) {
+        config = workspace; home = config;
+        images = new ProductImages(config);
+        demo = false;
+        locationLabel.setText("Workspace - " + config.schema());
+        locationLabel.setTooltip(new Tooltip(config.describe()));
+    }
+
     private void restoreFromLogin(Label locationLabel) {
         var openChooser = new javafx.stage.FileChooser();
-        openChooser.setTitle("Select REGULON backup (.db) to restore");
-        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("REGULON backup (*.db)", "*.db"));
+        openChooser.setTitle("Select REGULON backup to restore");
+        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("REGULON backup (*.regulon-backup)", "*.regulon-backup"));
+        openChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("All files", "*.*"));
         var sourceFile = openChooser.showOpenDialog(stage);
         if (sourceFile == null) return;
-        var saveChooser = new javafx.stage.FileChooser();
-        saveChooser.setTitle("Choose new workspace file for the restored backup");
-        if (config.file().getParent() != null && java.nio.file.Files.isDirectory(config.file().getParent())) {
-            saveChooser.setInitialDirectory(config.file().getParent().toFile());
-        }
-        saveChooser.setInitialFileName("restored-" + java.time.LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
-        saveChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("SQLite workspace (*.db)", "*.db"));
-        var targetFile = saveChooser.showSaveDialog(stage);
-        if (targetFile == null) return;
-        Path backupPath = sourceFile.toPath(), destinationPath = targetFile.toPath();
+        Path backupPath = sourceFile.toPath();
+        var destination = home.withSchema(com.regulon.common.infrastructure.database.Workspaces.newName("restored"));
         boolean encrypted;
         try { encrypted = com.regulon.maintenance.infrastructure.BackupEncryption.isEncrypted(backupPath); }
         catch (java.io.IOException unreadable) { showNotice("The selected backup file cannot be read."); return; }
-        if (!encrypted) { restore(backupPath, destinationPath, null, locationLabel); return; } // plain backup from an earlier version
+        if (!encrypted) { restore(backupPath, destination, null, locationLabel); return; } // refused with a clear message (e.g. an old SQLite backup)
         new EntryForm(stage, "Restore encrypted backup")
                 .note("Enter the password that was chosen when this backup was created.")
                 .secret("password", "Backup password")
-                .show().ifPresent(v -> restore(backupPath, destinationPath, v.secret("password"), locationLabel));
+                .show().ifPresent(v -> restore(backupPath, destination, v.secret("password"), locationLabel));
     }
 
-    private void restore(Path backupPath, Path destinationPath, char[] password, Label locationLabel) {
+    private void restore(Path backupPath, DatabaseConfig destination, char[] password, Label locationLabel) {
         run(() -> {
             try {
-                Path restored = com.regulon.maintenance.application.BackupService.restore(backupPath, password, new DatabaseConfig(destinationPath, 5000));
+                DatabaseConfig restored = com.regulon.maintenance.application.BackupService.restore(backupPath, password, destination);
                 ProductImages.copyAssets(backupPath, restored);
                 return restored;
             } finally { if (password != null) Arrays.fill(password, '\0'); }
         }, restored -> {
-            config = new DatabaseConfig(restored, 5000); home = config;
-            images = new ProductImages(config.file());
-            demo = false;
-            locationLabel.setText("Workspace - " + config.file().getFileName());
-            locationLabel.setTooltip(new Tooltip(config.file().toString()));
-            showNotice("Backup and product photos restored to " + restored.getFileName() + ". Sign in with an account from that backup.");
+            openWorkspace(restored, locationLabel);
+            showNotice("Backup and product photos restored to workspace " + restored.schema() + ". Sign in with an account from that backup.");
         });
     }
 
@@ -282,17 +329,17 @@ public final class RegulonDesktop extends Application {
         return Boolean.getBoolean("regulon.skipIntro") || env.equals("1") || env.equalsIgnoreCase("true");
     }
 
-    private record LoginResult(Backend backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }
+    private record LoginResult(Workspace backend, Session session, DatabaseConfig config, String username, boolean demo, Set<Permission> permissions) { }
 
     /** Takes over a signed-in session (FX thread); the shell is opened separately. */
     private void adopt(LoginResult result) {
         backend = result.backend(); session = result.session(); config = result.config();
         username = result.username(); demo = result.demo(); queries = new DesktopQueries(backend); permissions = result.permissions();
-        images = new ProductImages(config.file()); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
+        images = central() ? new ProductImages(backend.products(), session) : new ProductImages(config); modules = new ModuleScreens(this); catalog = new ProductCatalog(this);
     }
 
     /** Dev tools (screenshot/video tours): adopt an already authenticated session and open the shell without the entrance. */
-    void signIn(Backend backend, Session session, DatabaseConfig config, String username, boolean demo) {
+    void signIn(Workspace backend, Session session, DatabaseConfig config, String username, boolean demo) {
         adopt(new LoginResult(backend, session, config, username, demo, backend.auth().permissions(session)));
         openShell(false);
     }
@@ -309,7 +356,7 @@ public final class RegulonDesktop extends Application {
             var body = new VBox(2);
             for (int i = 1; i < group.length; i++) {
                 String name = group[i];
-                if (name.equals("Administration") && !permissions.contains(Permission.MANAGE_USERS)) continue;
+                if (!canOpen(name)) continue;
                 var item = button(name, "nav-button", () -> navigate(name)); item.setMaxWidth(Double.MAX_VALUE); item.setGraphic(Icons.of(name)); item.setGraphicTextGap(11);
                 item.setId(switch (name) { case "Home" -> "nav-home"; case "Orders" -> "nav-orders"; case "Production Planning" -> "nav-production"; case "Inventory & Warehouses" -> "nav-inventory"; case "Model & Collections" -> "nav-collections"; case "Warehouse Transfers" -> "nav-transfers"; case "Returns & Rework" -> "nav-returns"; case "Subcontracting" -> "nav-subcontract"; case "Delivery Tracking" -> "nav-delivery"; case "Activity History" -> "nav-activity"; case "Invoices & Accounts" -> "nav-accounts"; case "Shop Floor" -> "nav-shopfloor"; default -> "nav-" + ModuleScreens.key(name); });
                 body.getChildren().add(item); navigation.add(item);
@@ -332,7 +379,7 @@ public final class RegulonDesktop extends Application {
         rail = new NavIndicator(items);
         var navScroll = new ScrollPane(rail); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
         var signOut = button("Sign out", "nav-button", this::logout); signOut.setGraphic(Icons.of("Sign out")); signOut.setGraphicTextGap(11); signOut.setMaxWidth(Double.MAX_VALUE);
-        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : "LOCAL WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
+        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : central() ? "SHARED WORKSPACE" : "LIVE WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
         nav.getChildren().addAll(navScroll, new Separator(), workspaceTag, signOut);
         shell.setLeft(nav);
         // Top bar: greeting, command palette trigger (Ctrl+K), theme switch and account.
@@ -403,7 +450,12 @@ public final class RegulonDesktop extends Application {
         }
     }
 
+    private boolean canOpen(String name) {
+        return !name.equals("Administration") || can(Permission.MANAGE_USERS);
+    }
+
     void navigate(String name) {
+        if (!canOpen(name)) return;
         section = name; viewVersion++; message.setText("");
         markActive(name);
         switch (name) {
@@ -567,7 +619,7 @@ public final class RegulonDesktop extends Application {
         var currentBackend = backend; var currentSession = session;
         run(() -> { currentBackend.auth().logout(currentSession); return true; }, ignored -> {
             session = null; backend = null; queries = null;
-            if (demo) { config = home; images = new ProductImages(home.file()); demo = false; } // back to the real workspace
+            if (demo) { config = home; images = new ProductImages(home); demo = false; } // back to the real workspace
             login();
         });
     }
@@ -703,7 +755,7 @@ public final class RegulonDesktop extends Application {
         return table;
     }
 
-    Backend backend() { return backend; }
+    Workspace backend() { return backend; }
     DesktopQueries queries() { return queries; }
     ProductCatalog catalog() { return catalog; }
     ModuleScreens modules() { return modules; }

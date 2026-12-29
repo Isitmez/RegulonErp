@@ -23,7 +23,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Posts shipments, approved stock consumption and order fulfillment in one transaction. */
-public final class ShipmentService {
+public final class ShipmentService implements ShipmentServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final ShipmentRepository shipments;

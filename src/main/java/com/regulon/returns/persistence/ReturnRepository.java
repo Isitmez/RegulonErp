@@ -145,7 +145,7 @@ public final class ReturnRepository {
     }
 
     public ReplacementDispatch deliver(Connection c, long id, long actor) throws SQLException {
-        if (Sql.update(c, "UPDATE replacement_dispatches SET delivered_by=?, delivered_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND delivered_at IS NULL", actor, id) != 1)
+        if (Sql.update(c, "UPDATE replacement_dispatches SET delivered_by=?, delivered_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE id=? AND delivered_at IS NULL", actor, id) != 1)
             throw new RegulonException(ErrorCode.DUPLICATE_OPERATION, "Replacement is already delivered");
         return replacement(c, id).orElseThrow(() -> missing("Replacement dispatch"));
     }

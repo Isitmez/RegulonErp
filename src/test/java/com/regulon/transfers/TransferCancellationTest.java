@@ -1,5 +1,6 @@
 package com.regulon.transfers;
 
+import com.regulon.support.TestDatabase;
 import com.regulon.common.domain.ErrorCode;
 import com.regulon.security.domain.Role;
 import com.regulon.support.BackendTest;
@@ -21,13 +22,15 @@ class TransferCancellationTest extends BackendTest {
     }
 
     private long scalar(String sql) throws Exception {
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var s = c.createStatement(); var r = s.executeQuery(sql)) {
+        try (var c = TestDatabase.connect(config); var s = c.createStatement(); var r = s.executeQuery(sql)) {
+            r.next();
             return r.getLong(1);
         }
     }
 
     private String text(String sql) throws Exception {
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var s = c.createStatement(); var r = s.executeQuery(sql)) {
+        try (var c = TestDatabase.connect(config); var s = c.createStatement(); var r = s.executeQuery(sql)) {
+            r.next();
             return r.getString(1);
         }
     }
@@ -57,7 +60,7 @@ class TransferCancellationTest extends BackendTest {
         assertEquals("Transfer is cancelled", fails(ErrorCode.BUSINESS_RULE, () -> backend.transfers().dispatch(admin, t.id())).getMessage());
         assertEquals("Transfer is cancelled", fails(ErrorCode.BUSINESS_RULE, () -> backend.transfers().receive(admin, t.id())).getMessage());
         fails(ErrorCode.DUPLICATE_OPERATION, () -> backend.transfers().cancel(admin, t.id(), "Again"));
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var st = c.createStatement()) {
+        try (var c = TestDatabase.connect(config); var st = c.createStatement()) {
             var err = assertThrows(java.sql.SQLException.class,
                     () -> st.executeUpdate("UPDATE warehouse_transfers SET status='DRAFT', dispatched_by=NULL, dispatched_at=NULL WHERE id=" + t.id()));
             assertTrue(err.getMessage().contains("Transfer is cancelled"), err.getMessage());

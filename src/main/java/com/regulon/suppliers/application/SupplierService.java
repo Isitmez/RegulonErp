@@ -12,7 +12,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class SupplierService {
+public final class SupplierService implements SupplierServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final SupplierRepository repository;

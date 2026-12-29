@@ -18,7 +18,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.invalid;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Currencies and daily exchange rates (TRY per unit). Rates are entered by hand; TRY is fixed at 1. */
-public final class CurrencyService {
+public final class CurrencyService implements CurrencyServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final PricingRepository repository;

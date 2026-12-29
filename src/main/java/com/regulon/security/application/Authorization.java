@@ -86,6 +86,7 @@ public final class Authorization {
             case MANAGE_SUPPLIERS -> roles.contains(Role.PURCHASING_STAFF);
             case MANAGE_MATERIALS, MANAGE_WAREHOUSES -> roles.contains(Role.INVENTORY_MANAGER);
             case MANAGE_ORDERS, MANAGE_BOM, MANAGE_PRODUCTION, MANAGE_COSTING -> roles.contains(Role.PRODUCTION_MANAGER);
+            case MANAGE_ACCOUNTS -> roles.contains(Role.ACCOUNTING_STAFF);
             case MANAGE_QUALITY -> roles.contains(Role.QUALITY_INSPECTOR);
             case MANAGE_SHIPMENTS -> roles.contains(Role.PRODUCTION_MANAGER) || roles.contains(Role.INVENTORY_MANAGER);
             case MANAGE_INVENTORY -> roles.contains(Role.INVENTORY_MANAGER);

@@ -79,7 +79,7 @@ public final class AnalyticsRepository {
         return Sql.list(c, """
                 SELECT m.id, sp.category, coalesce(sum(CASE WHEN o.customer_id IS NULL THEN l.physical_qty END), 0), mc.unit_cost_minor
                 FROM materials m LEFT JOIN stock_lots l ON l.material_id=m.id LEFT JOIN warehouse_owners o ON o.warehouse_id=l.warehouse_id
-                LEFT JOIN material_specs sp ON sp.material_id=m.id LEFT JOIN material_costs mc ON mc.material_id=m.id GROUP BY m.id""",
+                LEFT JOIN material_specs sp ON sp.material_id=m.id LEFT JOIN material_costs mc ON mc.material_id=m.id GROUP BY m.id, sp.category, mc.unit_cost_minor""",
                 r -> new StockRow(r.getLong(1), r.getString(2), r.getLong(3), Sql.nullableLong(r, "unit_cost_minor")));
     }
 
@@ -95,7 +95,7 @@ public final class AnalyticsRepository {
                 FROM stock_movements sm JOIN stock_lots l ON l.id=sm.lot_id JOIN materials m ON m.id=l.material_id
                 LEFT JOIN warehouse_owners o ON o.warehouse_id=l.warehouse_id LEFT JOIN material_costs mc ON mc.material_id=m.id
                 WHERE o.customer_id IS NULL AND sm.operation_key NOT LIKE 'transfer-%' AND substr(sm.occurred_at,1,10) BETWEEN ? AND ?
-                GROUP BY m.id ORDER BY m.code""",
+                GROUP BY m.id, mc.unit_cost_minor ORDER BY m.code""",
                 r -> new FlowRow(r.getLong(1), r.getString(2), r.getString(3), MaterialUnit.valueOf(r.getString(4)), r.getLong(5), r.getLong(6), r.getLong(7),
                         Sql.nullableLong(r, "unit_cost_minor")), from, to);
     }
@@ -112,7 +112,7 @@ public final class AnalyticsRepository {
                   FROM stock_lots l JOIN materials m ON m.id=l.material_id JOIN warehouses w ON w.id=l.warehouse_id
                   LEFT JOIN warehouse_owners o ON o.warehouse_id=l.warehouse_id LEFT JOIN material_costs mc ON mc.material_id=m.id
                   WHERE o.customer_id IS NULL AND l.physical_qty > 0
-                ) WHERE last_movement IS NULL OR last_movement < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?) ORDER BY last_movement""",
+                ) idle WHERE last_movement IS NULL OR last_movement < to_char((clock_timestamp() AT TIME ZONE 'UTC') + CAST(? AS interval), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ORDER BY last_movement""",
                 r -> new LotRow(r.getString(1), r.getString(2), MaterialUnit.valueOf(r.getString(3)), r.getString(4), r.getString(5), r.getString(6), r.getLong(7),
                         Sql.nullableLong(r, "unit_cost_minor"), r.getString("last_movement")), "-" + days + " days");
     }
@@ -130,7 +130,7 @@ public final class AnalyticsRepository {
                 JOIN customers cu ON cu.id=o.customer_id JOIN product_variants v ON v.id=l.variant_id JOIN products pr ON pr.id=v.product_id
                 LEFT JOIN cutting_completions cc ON cc.cutting_record_id=cr.id LEFT JOIN stock_lot_shades sh ON sh.lot_id=sl.id
                 LEFT JOIN cutting_shade_approvals ap ON ap.cutting_record_id=cr.id AND ap.lot_id=sl.id
-                WHERE x.gross_qty > 0 AND (sl.lot_code LIKE ? OR sl.roll_code LIKE ? OR m.code LIKE ? OR p.production_number LIKE ? OR o.order_number LIKE ?)
+                WHERE x.gross_qty > 0 AND (sl.lot_code ILIKE ? OR sl.roll_code ILIKE ? OR m.code ILIKE ? OR p.production_number ILIKE ? OR o.order_number ILIKE ?)
                 ORDER BY cr.id DESC, m.code, sl.lot_code, sl.roll_code LIMIT ?""",
                 r -> new LotUsage(r.getString(1), r.getString(2), r.getString(3), r.getString(4), MaterialUnit.valueOf(r.getString(5)), r.getString(6),
                         r.getString(7), r.getString(8), r.getString(9), r.getString(10), r.getString(11), r.getString(12), r.getString(13),

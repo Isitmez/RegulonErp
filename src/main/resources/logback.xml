@@ -2,5 +2,7 @@
   <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
     <encoder><pattern>%date{ISO8601} %-5level %logger{36} - %msg%n</pattern></encoder>
   </appender>
+  <!-- Pool trouble reaches the user as the exception of the failed transaction. -->
+  <logger name="com.zaxxer.hikari" level="ERROR"/>
   <root level="INFO"><appender-ref ref="CONSOLE"/></root>
 </configuration>

@@ -20,7 +20,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.invalid;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Sewing operation library, product routings (operation lists with standard minutes) and standard templates. */
-public final class RoutingService {
+public final class RoutingService implements RoutingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final RoutingRepository repository;

@@ -14,7 +14,7 @@ import java.util.Objects;
  * Suggests the next free document number: the prefix, a hyphen and one more than the highest numeric suffix already
  * used with that prefix (SO-0001, PR-0012). Numbers typed by hand in other formats are ignored, so they never clash.
  */
-public final class Numbering {
+public final class Numbering implements NumberingApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
 

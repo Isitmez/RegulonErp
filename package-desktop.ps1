@@ -2,7 +2,7 @@
 # Installs per user (no admin) into %LOCALAPPDATA%\Regulon Desktop; data stays separately in %LOCALAPPDATA%\Regulon.
 # A nested --install-dir (e.g. Programs\Regulon) fails WiX validation ICE64, so keep it a single folder name.
 # Requires JDK 21 (jpackage) and WiX Toolset 3.x (candle/light): portable copies under .tools are used when present.
-param([string]$Version = '1.2.0')
+param([string]$Version = '1.3.0')
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $portableJdk = Join-Path $projectRoot '.tools/java21/jdk-21.0.13+9'
@@ -19,16 +19,19 @@ $repo = '-Dmaven.repo.local=' + (Join-Path $projectRoot '.m2/repository')
 $dist = Join-Path $projectRoot 'dist'
 Push-Location $projectRoot
 try {
-    & $maven -B -ntp $repo clean install -DskipTests
+    $output = '-Dbuild.output=target/package' # not target/classes, which an open IDE rewrites during the build
+    & $maven -B -ntp $repo $output clean install -DskipTests
     if ($LASTEXITCODE -ne 0) { throw 'Backend paketi olusturulamadi.' }
-    & $maven -B -ntp -f desktop/pom.xml $repo clean package -DskipTests
+    & $maven -B -ntp -f desktop/pom.xml $repo $output clean package -DskipTests
     if ($LASTEXITCODE -ne 0) { throw 'Masaustu paketi olusturulamadi.' }
-    $libs = Join-Path $projectRoot 'desktop/target/libs'
-    $mainJar = Get-ChildItem (Join-Path $projectRoot 'desktop/target') -Filter 'regulon-desktop-*.jar' | Select-Object -First 1
+    $libs = Join-Path $projectRoot 'desktop/target/package/libs'
+    $mainJar = Get-ChildItem (Join-Path $projectRoot 'desktop/target/package') -Filter 'regulon-desktop-*.jar' | Select-Object -First 1
     Copy-Item $mainJar.FullName $libs
-    # Trimmed runtime: modules reported by `jdeps --print-module-deps` over target/libs, plus locale data (en/tr)
-    # and extra charsets for Turkish Windows. Re-run jdeps when adding libraries.
-    $modules = 'java.base,java.desktop,java.naming,java.prefs,java.sql,jdk.jfr,jdk.unsupported,jdk.localedata,jdk.charsets'
+    # Trimmed runtime: modules reported by `jdeps --print-module-deps` over target/libs (java.management and
+    # java.security.jgss come from the PostgreSQL driver and HikariCP), plus what jdeps cannot see: locale data (en/tr),
+    # extra charsets for Turkish Windows and jdk.crypto.ec, without which a PostgreSQL server with TLS cannot be reached.
+    # Re-run jdeps when adding libraries.
+    $modules = 'java.base,java.desktop,java.net.http,java.management,java.naming,java.prefs,java.security.jgss,java.sql,jdk.jfr,jdk.unsupported,jdk.localedata,jdk.charsets,jdk.crypto.ec'
     $jlinkOptions = '--strip-native-commands --strip-debug --no-man-pages --no-header-files --include-locales=en,tr'
     New-Item -ItemType Directory -Force $dist | Out-Null
     Get-ChildItem $dist -Filter 'Regulon*.exe' | Remove-Item -Force

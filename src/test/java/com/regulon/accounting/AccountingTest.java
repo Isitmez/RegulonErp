@@ -1,5 +1,6 @@
 package com.regulon.accounting;
 
+import com.regulon.support.TestDatabase;
 import com.regulon.accounting.domain.InvoiceKind;
 import com.regulon.accounting.domain.LedgerEntryType;
 import com.regulon.common.domain.ErrorCode;
@@ -29,6 +30,16 @@ class AccountingTest extends BackendTest {
         backend.orders().addLine(admin, order.id(), data.variant(), 10);
         if (confirm) backend.orders().confirm(admin, order.id());
         return new Sale(data, order.id());
+    }
+
+    @Test void financePostingsRequireTheAccountingRole() {
+        var data = masterData();
+        var planner = user("planner", Role.PRODUCTION_MANAGER);
+        var accountant = user("accountant", Role.ACCOUNTING_STAFF);
+        var entry = backend.accounting().recordCollection(accountant, key(), data.customer(), "RC-1", 100, "");
+        assertTrue(backend.accounting().customerLedger(planner, data.customer()).contains(entry));
+        fails(ErrorCode.AUTHORIZATION, () -> backend.accounting().recordCollection(planner, key(), data.customer(), "RC-2", 100, ""));
+        fails(ErrorCode.AUTHORIZATION, () -> backend.auth().accounts(accountant));
     }
 
     @Test
@@ -123,7 +134,7 @@ class AccountingTest extends BackendTest {
         fails(ErrorCode.AUTHORIZATION, () -> backend.accounting().recordCollection(viewer, key(), sale.data().customer(), "R-3", 1_000, null));
         assertEquals(1, backend.accounting().customerAccounts(viewer).size(), "viewers can read balances");
         backend.accounting().issueSalesInvoice(admin, key(), "INV-0100", sale.order(), 2_000, null);
-        try (var c = DriverManager.getConnection("jdbc:sqlite:" + config.file()); var st = c.createStatement()) {
+        try (var c = TestDatabase.connect(config); var st = c.createStatement()) {
             assertTrue(assertThrows(java.sql.SQLException.class, () -> st.executeUpdate("UPDATE commercial_invoices SET vat_bp=0")).getMessage().contains("immutable"));
             assertTrue(assertThrows(java.sql.SQLException.class, () -> st.executeUpdate("DELETE FROM account_ledger_entries")).getMessage().contains("immutable"));
         }

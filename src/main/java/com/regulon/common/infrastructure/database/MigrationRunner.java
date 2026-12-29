@@ -24,8 +24,8 @@ public final class MigrationRunner {
                 version INTEGER PRIMARY KEY CHECK(version > 0),
                 description TEXT NOT NULL CHECK(length(trim(description)) > 0),
                 checksum TEXT NOT NULL CHECK(length(checksum) = 64),
-                installed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-            ) STRICT
+                installed_at TEXT NOT NULL DEFAULT (to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+            )
             """;
 
     public MigrationRunner(TransactionManager transactions, List<Migration> migrations) {
@@ -70,7 +70,9 @@ public final class MigrationRunner {
                 load(19, "transfer_cancellation", "/db/migration/V019__transfer_cancellation.sql"),
                 load(20, "lot_shades", "/db/migration/V020__lot_shades.sql"),
                 load(21, "invoices_and_accounts", "/db/migration/V021__invoices_and_accounts.sql"),
-                load(22, "shop_floor_bundles", "/db/migration/V022__shop_floor_bundles.sql"));
+                load(22, "shop_floor_bundles", "/db/migration/V022__shop_floor_bundles.sql"),
+                load(23, "product_photos", "/db/migration/V023__product_photos.sql"),
+                load(24, "accounting_role", "/db/migration/V024__accounting_role.sql"));
     }
 
     /** Read-only compatibility check for backup/restore; never creates history or migrates a source. */

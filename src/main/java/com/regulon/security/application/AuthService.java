@@ -19,7 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /** Local authentication and user administration. Callers own and should clear their password arrays. */
-public final class AuthService {
+public final class AuthService implements AuthServiceApi {
     private static final int FAILURE_LIMIT = 5;
     private static final long LOCK_MILLIS = Duration.ofMinutes(15).toMillis();
     private final TransactionManager transactions;
@@ -246,7 +246,7 @@ public final class AuthService {
         return transactions.inTransaction(connection -> authorization.permissions(connection, session));
     }
 
-    private static String normalizeUsername(String username) {
+    public static String normalizeUsername(String username) {
         if (username == null) throw new RegulonException(ErrorCode.INVALID_INPUT, "Username is required");
         String normalized = username.strip().toLowerCase(Locale.ROOT);
         if (!normalized.matches("[a-z0-9._-]{3,64}")) {

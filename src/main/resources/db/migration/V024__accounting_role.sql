@@ -1,0 +1,8 @@
+ALTER TABLE roles DROP CONSTRAINT roles_name_check;
+-- @statement
+ALTER TABLE roles ADD CONSTRAINT roles_name_check CHECK (name IN (
+    'ADMIN', 'PRODUCTION_MANAGER', 'INVENTORY_MANAGER', 'PURCHASING_STAFF',
+    'QUALITY_INSPECTOR', 'ACCOUNTING_STAFF', 'VIEWER'
+));
+-- @statement
+INSERT INTO roles(name) VALUES ('ACCOUNTING_STAFF');

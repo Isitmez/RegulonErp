@@ -25,7 +25,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * operator's experience per machine type over the last 30 days and measured efficiency over their last 7 days with
  * scans. Nothing is stored; the plan is recomputed on every call.
  */
-public final class BalanceService {
+public final class BalanceService implements BalanceServiceApi {
     static final int EXPERIENCE_DAYS = 30, EFFICIENCY_DAYS = 7;
     private final TransactionManager transactions;
     private final Authorization authorization;

@@ -13,7 +13,7 @@ import java.util.*;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 
 /** Searchable, read-only activity history across all modules. */
-public final class ActivityService {
+public final class ActivityService implements ActivityServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final ActivityRepository repository;

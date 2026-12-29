@@ -29,7 +29,7 @@ public final class StockControlRepository {
                 FROM materials m LEFT JOIN stock_lots l ON l.material_id=m.id LEFT JOIN warehouse_owners o ON o.warehouse_id=l.warehouse_id
                 LEFT JOIN material_specs sp ON sp.material_id=m.id LEFT JOIN material_costs mc ON mc.material_id=m.id
                 LEFT JOIN material_stock_levels lv ON lv.material_id=m.id
-                GROUP BY m.id ORDER BY m.code""",
+                GROUP BY m.id, sp.category, mc.unit_cost_minor, lv.min_qty ORDER BY m.code""",
                 r -> new MaterialRow(r.getLong(1), r.getString(2), r.getString(3), MaterialUnit.valueOf(r.getString(4)),
                         r.getString(5) == null ? null : MaterialCategory.valueOf(r.getString(5)), r.getLong("on_hand"), r.getLong("reserved"),
                         r.getLong("customer_owned"), r.getInt("lots"), Sql.nullableLong(r, "unit_cost_minor"), Sql.nullableLong(r, "min_qty"), r.getLong("on_order")));
@@ -119,7 +119,7 @@ public final class StockControlRepository {
 
     public void status(Connection c, long count, StockCount.Status status, Long postedBy) throws SQLException {
         if (status == StockCount.Status.POSTED)
-            Sql.update(c, "UPDATE stock_counts SET status='POSTED', posted_by=?, posted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", postedBy, count);
+            Sql.update(c, "UPDATE stock_counts SET status='POSTED', posted_by=?, posted_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE id=?", postedBy, count);
         else Sql.update(c, "UPDATE stock_counts SET status=? WHERE id=?", status, count);
     }
 }

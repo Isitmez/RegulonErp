@@ -1,0 +1,12 @@
+{
+    auto_https disable_redirects
+}
+https://{$REGULON_LAN_HOST} {
+    bind {$REGULON_LAN_IP}
+    tls internal
+    @workplace remote_ip {$REGULON_LAN_CIDR}
+    handle @workplace {
+        reverse_proxy 127.0.0.1:8181
+    }
+    respond 403
+}

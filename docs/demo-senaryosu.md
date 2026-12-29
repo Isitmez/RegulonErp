@@ -7,12 +7,12 @@ yapılan işi vurgulayın.
 ## Hazırlık (sunumdan önce)
 
 1. `.\start-desktop.ps1` ile uygulamayı açın, **Demo workspace** sekmesinden bir parola belirleyip demo
-   çalışma alanını oluşturun (kullanıcı `demo-admin`). Demo dosyası her seferinde yeni oluşturulur.
+   çalışma alanını oluşturun (kullanıcı `demo-admin`). Demo çalışma alanı her seferinde yeni oluşturulur.
 2. Sunumda yeni demo oluşturmak yerine hazırladığınız dosyayı açmak isterseniz:
-   `.\start-desktop.ps1 -Database 'C:\RegulonData\sunum.db'` (dosya yolunu çalışma alanı etiketinin ipucundan
+   `.\start-desktop.ps1 -Database 'demo_…'` (çalışma alanının adını giriş ekranındaki çalışma alanı etiketinden
    kopyalayın).
-3. Yedek plan: aynı akışın ekran kaydı videosu ve sabit bir demo dosyasının kopyası hazır olsun. İnternet
-   gerekmez; her şey yerel SQLite dosyasında çalışır.
+3. Yedek plan: aynı akışın ekran kaydı videosu ve sabit bir demo çalışma alanının yedeği hazır olsun. İnternet
+   gerekmez; her şey bilgisayardaki Docker PostgreSQL sunucusunda çalışır (Docker Desktop açık olmalı).
 4. Koyu tema isteniyorsa üst çubuktaki tema düğmesiyle açın; seçim hatırlanır.
 
 ## Akış
@@ -57,8 +57,9 @@ yapılan işi vurgulayın.
 
 ## Olası sorular
 
-- **Veriler nerede?** Yerel SQLite dosyasında; çok kullanıcılı sunucu kurulumu "gelecek çalışma" olarak
-  planlandı.
+- **Veriler nerede?** PostgreSQL 16'da; her çalışma alanı ayrı bir şemadır. Sunucu bu
+  bilgisayarda (Docker) veya ağdaki başka bir laptopta olabilir; diğer bilgisayarlar giriş ekranındaki **Server…** ile
+  aynı verilere bağlanır.
 - **Yanlış giriş olursa?** Her işlem tek transaction'dır; kural ihlalinde hiçbir şey kaydedilmez ve kullanıcıya
   neden gösterilir (ör. sayım sırasında hareket gören rulo, rezervin altına düşen sayım).
 - **Fire nasıl hesaplanıyor?** Kesimde net tüketim reçeteye eşit tutulur; fazlası fire olarak kaydedilir, top

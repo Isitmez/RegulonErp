@@ -1,6 +1,7 @@
 package com.regulon.desktop;
 
 import com.regulon.security.application.AuthService;
+import com.regulon.common.domain.RegulonException;
 import com.regulon.security.domain.*;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -34,7 +35,8 @@ final class AdministrationScreens {
             case INVENTORY_MANAGER -> "Materials, warehouses, stock, counts, transfers and shipments";
             case PURCHASING_STAFF -> "Suppliers and purchase orders";
             case QUALITY_INSPECTOR -> "Quality inspections and decisions";
-            case VIEWER -> "Reads every screen, changes nothing";
+            case ACCOUNTING_STAFF -> "Invoices, collections, payments and current accounts";
+            case VIEWER -> "Reads operational records across departments";
         };
     }
 
@@ -124,7 +126,15 @@ final class AdministrationScreens {
         content.setStyle("-fx-padding: 20;"); content.setPrefWidth(680);
         dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().lookupButton(save).addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-            String problem = username.getText().isBlank() ? "Enter a username." : password.getText().length() < 12 ? "The password needs at least 12 characters."
+            try {
+                AuthService.normalizeUsername(username.getText());
+            } catch (RegulonException invalidName) {
+                error.setText(username.getText().isBlank() ? "Enter a username." : Display.error(invalidName));
+                event.consume();
+                username.requestFocus();
+                return;
+            }
+            String problem = password.getText().length() < 12 ? "The password needs at least 12 characters."
                     : !password.getText().equals(confirm.getText()) ? "The passwords do not match." : chosen(boxes).isEmpty() ? "Choose at least one role." : null;
             if (problem != null) { error.setText(problem); event.consume(); }
         });
@@ -179,10 +189,11 @@ final class AdministrationScreens {
     private record Capability(String name, List<com.regulon.security.domain.Permission> permissions) { }
 
     private static final List<Capability> CAPABILITIES = List.of(
-            new Capability("View every screen", List.of(com.regulon.security.domain.Permission.READ_OPERATIONS)),
+            new Capability("Read operational records", List.of(com.regulon.security.domain.Permission.READ_OPERATIONS)),
             new Capability("Customers & products", List.of(com.regulon.security.domain.Permission.MANAGE_CUSTOMERS, com.regulon.security.domain.Permission.MANAGE_PRODUCTS)),
             new Capability("Orders, recipes & planning", List.of(com.regulon.security.domain.Permission.MANAGE_ORDERS, com.regulon.security.domain.Permission.MANAGE_BOM,
                     com.regulon.security.domain.Permission.MANAGE_PRODUCTION)),
+            new Capability("Invoices & accounts", List.of(com.regulon.security.domain.Permission.MANAGE_ACCOUNTS)),
             new Capability("Costing", List.of(com.regulon.security.domain.Permission.MANAGE_COSTING)),
             new Capability("Materials & warehouses", List.of(com.regulon.security.domain.Permission.MANAGE_MATERIALS, com.regulon.security.domain.Permission.MANAGE_WAREHOUSES)),
             new Capability("Stock & counts", List.of(com.regulon.security.domain.Permission.MANAGE_INVENTORY)),
@@ -199,7 +210,7 @@ final class AdministrationScreens {
         var roles = Role.values();
         for (int c = 0; c < roles.length; c++) {
             String shortName = switch (roles[c]) { case ADMIN -> "Admin"; case PRODUCTION_MANAGER -> "Production"; case INVENTORY_MANAGER -> "Inventory";
-                case PURCHASING_STAFF -> "Purchasing"; case QUALITY_INSPECTOR -> "Quality"; case VIEWER -> "Viewer"; };
+                case PURCHASING_STAFF -> "Purchasing"; case QUALITY_INSPECTOR -> "Quality"; case ACCOUNTING_STAFF -> "Accounts"; case VIEWER -> "Viewer"; };
             var head = label(shortName, "chart-head"); head.setMinWidth(Region.USE_PREF_SIZE); head.setTooltip(new Tooltip(Display.role(roles[c]) + ": " + describe(roles[c])));
             var holder = new StackPane(head); holder.setMinWidth(72); grid.add(holder, c + 1, 0);
         }
@@ -226,7 +237,7 @@ final class AdministrationScreens {
         }
         var create = button("Create backup now", "primary", this::backup);
         visible(app.can(com.regulon.security.domain.Permission.MANAGE_BACKUPS), create);
-        var side = panel("Backups", list, create, hint("A backup is an encrypted, complete copy of the database in a new file, made while you keep working; product photos are "
+        var side = panel("Backups", list, create, hint(app.central() ? "Encrypted backups include shared product photos and are stored on the ERP server." : "A backup is an encrypted, complete copy of the database in a new file, made while you keep working; product photos are "
                 + "copied beside it. Restore it with \"Restore backup…\" on the sign-in screen and the backup password."));
         side.setPrefWidth(420); side.setMinWidth(360); HBox.setHgrow(side, Priority.ALWAYS);
         var row = new HBox(16, matrix, side); row.setAlignment(Pos.TOP_LEFT);
@@ -246,14 +257,21 @@ final class AdministrationScreens {
                     boolean same = Arrays.equals(password, confirm);
                     Arrays.fill(confirm, '\0');
                     if (!same) { Arrays.fill(password, '\0'); app.showNotice("The backup passwords do not match."); return; }
+                    if (app.central()) {
+                        app.run(() -> {
+                            try { return app.backend().backups().createManaged(app.session(), password); }
+                            finally { Arrays.fill(password, '\0'); }
+                        }, file -> { app.showNotice("Encrypted backup saved on server: " + file); reload(); });
+                        return;
+                    }
                     var chooser = new FileChooser(); chooser.setTitle("New REGULON backup");
-                    chooser.setInitialFileName("regulon-" + LocalDate.now() + "-" + System.currentTimeMillis() + ".db");
+                    chooser.setInitialFileName("regulon-" + LocalDate.now() + "-" + System.currentTimeMillis() + com.regulon.maintenance.application.BackupService.EXTENSION);
                     var selected = chooser.showSaveDialog(app.window());
                     if (selected == null) { Arrays.fill(password, '\0'); return; }
                     var images = app.images();
                     app.run(() -> {
                         try {
-                            var created = app.backend().backups().create(app.session(), selected.toPath(), password);
+                            var created = ((com.regulon.Backend) app.backend()).backups().create(app.session(), selected.toPath(), password);
                             images.exportTo(created); // "Restore backup…" on the sign-in screen copies these back
                             return created;
                         } finally { Arrays.fill(password, '\0'); }

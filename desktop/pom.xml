@@ -6,14 +6,14 @@
   <artifactId>regulon-desktop</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <name>REGULON Desktop</name>
-  <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><build.output>target</build.output></properties>
   <dependencies>
     <dependency><groupId>com.regulon</groupId><artifactId>regulon-backend</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.openjfx</groupId><artifactId>javafx-controls</artifactId><version>21.0.9</version></dependency>
     <dependency><groupId>com.google.zxing</groupId><artifactId>core</artifactId><version>3.5.4</version></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.14.1</version><scope>test</scope></dependency>
   </dependencies>
-  <build><plugins>
+  <build><directory>${build.output}</directory><plugins>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-resources-plugin</artifactId><version>3.4.0</version></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin>
     <!-- Launcher (not RegulonDesktop): JavaFX refuses an Application main class when it is loaded from the class path. -->

@@ -58,7 +58,7 @@ Activity History dışa aktarımı ekrandaki en fazla 50 satırı içerir; kapsa
 
 ## Doğrulama
 
-Önceki isteğe uygun olarak otomatik test kaynakları dağıtıma geri eklenmedi. Yeni kontroller yalnızca Git dışında kalan `tmp` klasöründeki doğrulama araçları ve yeni geçici SQLite veritabanlarıyla yapıldı:
+Önceki isteğe uygun olarak otomatik test kaynakları dağıtıma geri eklenmedi. Yeni kontroller yalnızca Git dışında kalan `tmp` klasöründeki doğrulama araçları ve yeni geçici veritabanlarıyla yapıldı (PostgreSQL'e geçişten önce):
 
 - Fason rezervasyonu, kısmi teslim, tekrar işlem, rollback, üretim aşaması, kalite, maliyet, yetki ve yazma çekişmesi.
 - İade kalite kararı, rollback, tekrar karar, fazla sevk, yetki, eşzamanlı stok tüketimi ve değişim teslimi; asıl stok/sipariş miktarlarının korunması.

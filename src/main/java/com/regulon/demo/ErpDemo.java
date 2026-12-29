@@ -5,7 +5,7 @@ import com.regulon.common.domain.ErrorCode;
 import com.regulon.common.domain.RegulonException;
 import com.regulon.common.infrastructure.database.DatabaseConfig;
 import com.regulon.common.infrastructure.database.DatabaseException;
-import com.regulon.common.infrastructure.database.SqliteSnapshots;
+import com.regulon.common.infrastructure.database.Workspaces;
 import com.regulon.cutting.domain.CuttingConsumptionInput;
 import com.regulon.inventory.domain.MaterialUnit;
 import com.regulon.materials.domain.BomComponentInput;
@@ -29,7 +29,7 @@ public final class ErpDemo {
     private ErpDemo() { }
 
     /**
-     * Requires a new database path and a caller-chosen administrator password.
+     * Requires a new workspace and a caller-chosen administrator password.
      * The caller retains ownership of its password array and should clear it after this method.
      * A failed demonstration remains on disk for diagnosis; an existing database is never overwritten.
      */
@@ -62,18 +62,13 @@ public final class ErpDemo {
     }
 
     private static void createNewDatabaseFile(DatabaseConfig config) {
-        if(Files.exists(config.file(),java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            throw new RegulonException(ErrorCode.INVALID_INPUT,"Demo requires a database path that does not already exist");
+        if(Workspaces.exists(config)) {
+            throw new RegulonException(ErrorCode.INVALID_INPUT,"Demo requires a workspace that does not already exist");
         }
-        SqliteSnapshots.requireNewDestination(config.file());
         try {
-            Files.createDirectories(config.file().getParent());
-            Files.createFile(config.file()); // Atomic refusal if another caller already owns the target.
-            SqliteSnapshots.requireNoRecoveryFiles(config.file());
-        } catch(FileAlreadyExistsException exists) {
-            throw new RegulonException(ErrorCode.INVALID_INPUT,"Demo requires a database path that does not already exist");
-        } catch(IOException failure) {
-            throw new DatabaseException("Cannot create the new demonstration database",failure);
+            Workspaces.createNew(config); // Atomic refusal if another caller already owns the name.
+        } catch(RegulonException exists) {
+            throw new RegulonException(ErrorCode.INVALID_INPUT,"Demo requires a workspace that does not already exist");
         }
     }
 

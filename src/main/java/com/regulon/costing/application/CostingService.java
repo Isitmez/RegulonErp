@@ -32,7 +32,7 @@ import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
  * <p>Several {@code MinorMoney.add(...)} calls below discard their result on purpose: they are range checks that
  * throw before anything is written if a total would leave the supported money range.
  */
-public final class CostingService {
+public final class CostingService implements CostingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final CostRepository costs;

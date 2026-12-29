@@ -14,9 +14,9 @@ import java.util.List;
  * The caller owns the transaction. No values are interpolated into SQL.
  */
 public final class ActivityRepository {
-    private static final String QTY = "rtrim(rtrim(printf('%.3f', %s/1000.0),'0'),'.')";
+    private static final String QTY = "rtrim(rtrim(to_char(%s/1000.0, 'FM999999999999990.000'),'0'),'.')";
     private static final String UNIT = "CASE %s WHEN 'METER' THEN ' m' WHEN 'KILOGRAM' THEN ' kg' ELSE ' pcs' END";
-    private static final String TRY = "'₺'||printf('%.2f', %s/100.0)";
+    private static final String TRY = "'₺'||to_char(%s/100.0, 'FM999999999999990.00')";
 
     private static String qty(String column) { return QTY.replace("%s", column); }
     private static String unit(String column) { return UNIT.replace("%s", column); }
@@ -68,7 +68,7 @@ public final class ActivityRepository {
                    FROM subcontract_receipts r JOIN subcontract_jobs j ON j.id=r.job_id
             """;
 
-    private static final String FILTER = " WHERE (? IS NULL OR instr(lower(e.record||' '||e.action||' '||e.detail||' '||coalesce(u.username, '')), lower(?)) > 0)"
+    private static final String FILTER = " WHERE (? IS NULL OR strpos(lower(e.record||' '||e.action||' '||e.detail||' '||coalesce(u.username, '')), lower(?)) > 0)"
             + " AND (? IS NULL OR e.module=?) AND (? IS NULL OR u.username=?)"
             + " AND (? IS NULL OR substr(e.occurred_at,1,10) >= ?) AND (? IS NULL OR substr(e.occurred_at,1,10) <= ?)";
 
@@ -108,6 +108,6 @@ public final class ActivityRepository {
     }
 
     public List<String> users(Connection c) throws SQLException {
-        return Sql.list(c, "SELECT username FROM users ORDER BY username", r -> r.getString(1));
+        return Sql.list(c, "SELECT DISTINCT u.username FROM (" + EVENTS + ") e JOIN users u ON u.id=e.actor_user_id ORDER BY u.username", r -> r.getString(1));
     }
 }

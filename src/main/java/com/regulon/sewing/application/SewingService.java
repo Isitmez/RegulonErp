@@ -23,7 +23,7 @@ import java.util.*;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class SewingService {
+public final class SewingService implements SewingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final SewingRepository sewing;

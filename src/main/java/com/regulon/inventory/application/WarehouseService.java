@@ -12,7 +12,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class WarehouseService {
+public final class WarehouseService implements WarehouseServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final WarehouseRepository repository;

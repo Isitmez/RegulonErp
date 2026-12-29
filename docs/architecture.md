@@ -1,16 +1,16 @@
 # Architecture and database design
 
-REGULON uses Java 21, JDBC and local SQLite with a separate JavaFX desktop Maven project. `Backend` wires application services and repositories using constructor injection. Domain code has no JavaFX/JDBC dependencies. The desktop calls public services on a background worker. There is no HTTP server, Spring, ORM or shared network service.
+REGULON uses Java 21, JDBC and PostgreSQL 16 (one schema per workspace; the server runs in Docker on this computer, from `docker-compose.yml`, or on another computer) with a separate JavaFX desktop Maven project. `Backend` wires application services and repositories using constructor injection. Domain code has no JavaFX/JDBC dependencies. The desktop calls public services on a background worker. There is no HTTP server, Spring or ORM; computers that work together share only the PostgreSQL server.
 
 ## Transactions
 
-Application services own transactions and pass one connection to participating repositories. Repositories close only statements and result sets, never the caller's connection. Nested transactions, external effects inside callbacks and automatic retries are prohibited. SQL values use prepared statements. Each connection enables foreign keys and a bounded busy timeout; write transactions use IMMEDIATE mode.
+Application services own transactions and pass one connection to participating repositories. Repositories close only statements and result sets, never the caller's connection. Nested transactions, external effects inside callbacks and automatic retries are prohibited. SQL values use prepared statements. Connections come from a small HikariCP pool per workspace, and each connection's `search_path` is its workspace schema. Every transaction first takes a transaction-level advisory lock for its workspace (`pg_advisory_xact_lock`), so workspace transactions run one at a time, also across computers: check-then-write rules (stock left in a lot, an order invoiced once) cannot interleave. The wait for that lock ends after about 10 seconds (`lock_timeout`); nothing is saved and the user gets a clear message to try again.
 
 Material quantities use integer thousandths of their base unit; garment quantities use whole pieces. Money uses integer minor units (two decimals) in its own currency, exchange rates are integer micros (TRY per unit × 1 000 000) and margins are basis points; conversions use controlled BigDecimal rounding (HALF_UP per line). Financial calculations do not use floating point.
 
 ## Schema
 
-Current schema version: **18**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete SQLite statements; triggers may contain internal semicolons.
+Current schema version: **22**. MigrationRunner validates contiguous versions, applied descriptions, raw SQL checksums and required database objects. Applied migrations, including line endings, are immutable. A new change requires a new version. Exact `-- @statement` markers separate complete statements; trigger functions (PL/pgSQL, `$fn$ … $fn$`) may contain internal semicolons. Business-rule triggers raise their exact messages with SQLSTATE `P0001`; case-insensitive codes use `citext`; timestamps stay ISO-8601 UTC text.
 
 | Versions | Records |
 | --- | --- |
@@ -58,6 +58,6 @@ Transfer dispatch removes source stock and receipt credits the destination. Retu
 
 Services recheck issued sessions, active accounts and role permissions. Hidden UI buttons do not provide authorization. Passwords are salted and hashed, and no default password is shipped. Errors shown to users do not expose SQL causes.
 
-Runtime databases are under application data. Product photos are validated local sidecar files outside database backups. SQLite is unencrypted; direct OS/file access is the trust boundary. Activity history records supported writes atomically; older edits without a ledger cannot be reconstructed. Security events remain in Administration.
+Workspaces live on the PostgreSQL server; access to that server (its user and password) is the trust boundary. The desktop picks the server in this order: the `REGULON_DB_URL` environment variable (with `REGULON_DB_USER` / `REGULON_DB_PASSWORD`), the server saved with **Server…** on the sign-in screen (kept, password included, in the Windows user's Java preferences), then `localhost:5433/regulon`. The Docker server listens only on its own computer unless `REGULON_DB_BIND` opens it ([steps](../README.md#bir-laptopu-sunucu-yapmak)). Product photos are validated local sidecar files outside database backups. Activity history records supported writes atomically; older edits without a ledger cannot be reconstructed. Security events remain in Administration.
 
 See [backup and restore](operations.md). The legacy ERP backup is never inspected, imported or changed.

@@ -23,7 +23,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Stock overview across warehouses, lots and movements per material, minimum levels and stock counts. */
-public final class StockControlService {
+public final class StockControlService implements StockControlServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final StockControlRepository control;

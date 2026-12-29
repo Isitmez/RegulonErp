@@ -27,7 +27,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Cutting quantity, waste and stock settlement share one application-owned transaction. */
-public final class CuttingService {
+public final class CuttingService implements CuttingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final CuttingRepository cutting;

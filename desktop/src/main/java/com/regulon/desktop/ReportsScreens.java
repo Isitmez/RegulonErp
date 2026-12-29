@@ -49,6 +49,8 @@ final class ReportsScreens {
         tabs = new TabPane(); tabs.getStyleClass().add("report-tabs");
         for (var name : List.of("Sales", "Production & delivery", "Inventory", "Costs", "Traceability")) {
             var body = new VBox(20); body.setStyle("-fx-padding: 18 0 0 0;");
+            // JavaFX keeps tab content unmanaged, so its layout requests never reach the tab pane; a report that arrives later would stay cut off.
+            body.needsLayoutProperty().addListener((o, was, needs) -> { if (needs) javafx.application.Platform.runLater(tabs::requestLayout); });
             bodies.put(name, body); tabs.getTabs().add(tab(name, body));
         }
         tabs.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> { if (b != null) load(b.getText()); });

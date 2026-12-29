@@ -17,7 +17,7 @@ import java.util.Objects;
 import static com.regulon.masterdata.domain.MasterDataValidation.*;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
-public final class OrderService {
+public final class OrderService implements OrderServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final OrderRepository orders;

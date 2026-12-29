@@ -59,7 +59,7 @@ public final class PricingRepository {
         Sql.update(c, """
                 INSERT INTO material_costs(material_id, unit_cost_minor, source, reference) VALUES (?, ?, ?, ?)
                 ON CONFLICT(material_id) DO UPDATE SET unit_cost_minor=excluded.unit_cost_minor, source=excluded.source,
-                    reference=excluded.reference, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')""",
+                    reference=excluded.reference, updated_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')""",
                 material, unitCost, source, reference);
     }
 

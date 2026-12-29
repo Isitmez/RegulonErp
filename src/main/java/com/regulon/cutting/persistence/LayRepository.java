@@ -67,7 +67,7 @@ public final class LayRepository {
                 LEFT JOIN material_specs sp ON sp.material_id=pm.material_id
                 LEFT JOIN product_specs ps ON ps.product_id=?
                 WHERE pm.production_order_id=? AND m.unit IN ('METER','KILOGRAM')
-                ORDER BY coalesce(ps.main_fabric_id=pm.material_id, 0) DESC, coalesce(sp.category='FABRIC', 0) DESC, pm.quantity_per_unit DESC, pm.material_id
+                ORDER BY (ps.main_fabric_id=pm.material_id) IS TRUE DESC, (sp.category='FABRIC') IS TRUE DESC, pm.quantity_per_unit DESC, pm.material_id
                 LIMIT 1""", r -> new MainFabric(fabric(r, 1, 3, 4, 5, 6, 7), r.getLong(2)), productId, productionId);
     }
 
@@ -145,7 +145,7 @@ public final class LayRepository {
                 JOIN stock_lots sl ON sl.id=a.lot_id JOIN warehouses w ON w.id=sl.warehouse_id JOIN materials m ON m.id=sl.material_id
                 LEFT JOIN stock_lot_shades sh ON sh.lot_id=sl.id
                 WHERE ls.lay_id=? AND cr.status<>'CANCELLED'
-                GROUP BY sl.id ORDER BY sl.material_id=? DESC, m.code, sl.lot_code, sl.roll_code""",
+                GROUP BY sl.id, w.code, m.code, m.name, m.unit, sh.shade ORDER BY sl.material_id=? DESC, m.code, sl.lot_code, sl.roll_code""",
                 r -> new CuttingLay.Roll(r.getLong(1), r.getString(2), r.getString(3), r.getString(10), r.getString(4), r.getLong(5), r.getString(6), r.getString(7),
                         MaterialUnit.valueOf(r.getString(8)), r.getLong(9)), lay, fabric == null ? -1 : fabric);
     }
@@ -167,7 +167,7 @@ public final class LayRepository {
     public long cutSince(Connection c, int days) throws SQLException {
         return Sql.number(c, """
                 SELECT coalesce(sum(cr.completed_qty), 0) FROM cutting_completions cc JOIN cutting_records cr ON cr.id=cc.cutting_record_id
-                WHERE cc.completed_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)""", "-" + days + " days");
+                WHERE cc.completed_at >= to_char((clock_timestamp() AT TIME ZONE 'UTC') + CAST(? AS interval), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')""", "-" + days + " days");
     }
 
     /** Waste and gross consumption of metre and kilogram materials in batches completed in the last {@code days} days. */
@@ -176,7 +176,7 @@ public final class LayRepository {
                 SELECT coalesce(sum(x.waste_qty), 0), coalesce(sum(x.gross_qty), 0) FROM cutting_consumptions x
                 JOIN cutting_completions cc ON cc.cutting_record_id=x.cutting_record_id JOIN cutting_allocations a ON a.id=x.allocation_id
                 JOIN stock_lots sl ON sl.id=a.lot_id JOIN materials m ON m.id=sl.material_id
-                WHERE m.unit<>'PIECE' AND cc.completed_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)""",
+                WHERE m.unit<>'PIECE' AND cc.completed_at >= to_char((clock_timestamp() AT TIME ZONE 'UTC') + CAST(? AS interval), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')""",
                 r -> new long[]{r.getLong(1), r.getLong(2)}, "-" + days + " days").orElse(new long[]{0, 0});
     }
 

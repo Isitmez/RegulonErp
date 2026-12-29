@@ -25,7 +25,7 @@ import static com.regulon.masterdata.domain.MasterDataValidation.invalid;
 import static com.regulon.masterdata.persistence.JdbcMasterDataSupport.missing;
 
 /** Material costs, product price lists with quantity tiers, margins, bulk repricing and order profitability. */
-public final class PricingService {
+public final class PricingService implements PricingServiceApi {
     private final TransactionManager transactions;
     private final Authorization authorization;
     private final PricingRepository repository;
