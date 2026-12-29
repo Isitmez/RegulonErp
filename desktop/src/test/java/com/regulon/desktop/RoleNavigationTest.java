@@ -6,11 +6,13 @@ import com.regulon.security.domain.Role;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.ListView;
+import javafx.scene.control.TabPane;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.util.Set;
 import java.util.concurrent.*;
+import java.util.prefs.Preferences;
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named = "REGULON_TEST_FX", matches = "1")
@@ -56,10 +58,39 @@ class RoleNavigationTest {
                         assertEquals(isAdmin, scene.lookup("#admin-backup") != null, "direct navigation");
                         return null;
                     });
+                    if (isAdmin) reportsAreNotCutOff(app, stage);
                 } finally { fx(() -> { app.stop(); stage.hide(); return null; }); }
                 assertTrue(app.awaitShutdown());
             }
         } finally { Platform.exit(); Workspaces.drop(db); }
+    }
+
+    /** Reports arrive after the page is laid out; the tab pane must grow with them, or the page looks empty. */
+    private static void reportsAreNotCutOff(RegulonDesktop app, Stage stage) throws Exception {
+        var prefs = Preferences.userNodeForPackage(RegulonDesktop.class);
+        String remembered = prefs.get("tab", null);
+        try {
+            for (int tab : new int[]{0, 4}) { // Sales loads as a whole; Traceability fills in its table later
+                prefs.putInt("tab", tab);
+                fx(() -> {
+                    app.navigate("Reports");
+                    stage.getScene().getRoot().applyCss();
+                    stage.getScene().getRoot().layout();
+                    return null;
+                });
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!fx(() -> {
+                    var tabs = (TabPane) stage.getScene().lookup(".report-tabs");
+                    boolean loaded = tabs.getSelectionModel().getSelectedItem().getContent().lookup(".table-view") != null;
+                    return loaded && tabs.getHeight() >= tabs.prefHeight(tabs.getWidth()) - 1;
+                })) {
+                    assertTrue(System.nanoTime() < deadline, "Reports tab " + tab + " is cut off");
+                    Thread.sleep(50);
+                }
+            }
+        } finally {
+            if (remembered == null) prefs.remove("tab"); else prefs.put("tab", remembered);
+        }
     }
 
     private static <T> T fx(Callable<T> action) throws Exception {
