@@ -1,5 +1,6 @@
 # Regulon için yerel PostgreSQL sunucusu.
 # Başlatmak: docker compose up -d   ·   Durdurmak: docker compose down
+# Yalnızca bu bilgisayardan erişilir. Ağdaki diğer bilgisayarlara açmak için README: "Bir laptopu sunucu yapmak".
 services:
   postgres:
     image: postgres:16
@@ -7,9 +8,11 @@ services:
     environment:
       POSTGRES_DB: regulon
       POSTGRES_USER: regulon
-      POSTGRES_PASSWORD: ${REGULON_DB_PASSWORD:-regulon}
+      POSTGRES_PASSWORD: ${REGULON_DB_PASSWORD:-regulon}   # used only when the data volume is created; change it later with ALTER USER
     ports:
-      - "127.0.0.1:5433:5432"   # 5433 on this computer: a locally installed PostgreSQL often already uses 5432
+      # 5433 on this computer: a locally installed PostgreSQL often already uses 5432.
+      # REGULON_DB_BIND=0.0.0.0 (in .env) shares it with the network; change the well-known password first.
+      - "${REGULON_DB_BIND:-127.0.0.1}:5433:5432"
     volumes:
       - regulon-data:/var/lib/postgresql/data
     healthcheck:

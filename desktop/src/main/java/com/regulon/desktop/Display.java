@@ -69,9 +69,22 @@ final class Display {
                     ? "This record cannot be processed. Check its status, remaining quantity and prerequisites." : known.getMessage();
             case NOT_FOUND -> "Record not found. Refresh the list.";
             case DUPLICATE_OPERATION -> "This record or operation already exists.";
-            case DATABASE -> "Cannot access data. Wait for other operations to finish and retry.";
+            case DATABASE -> databaseError(known);
         };
         return "Operation could not be completed. Check the workspace and input fields, then retry.";
+    }
+
+    private static String databaseError(Throwable error) {
+        String state = "";
+        for (var cause = error; cause != null; cause = cause.getCause())
+            if (cause instanceof java.sql.SQLException sql && sql.getSQLState() != null) { state = sql.getSQLState(); break; }
+        if (state.startsWith("08")) return "Cannot reach the database server. Check that it is running and on the same network, and the address and port under \"Server…\" on the sign-in screen.";
+        return switch (state) {
+            case "28P01" -> "The database server refused the user name or password. Check \"Server…\" on the sign-in screen.";
+            case "28000" -> "The database server does not accept this user from this computer. Its network access (pg_hba.conf) must allow it.";
+            case "3D000" -> "The database server has no database with this name. Check \"Server…\" on the sign-in screen.";
+            default -> "Cannot access data. Wait for other operations to finish and retry.";
+        };
     }
 
     // ------------------------------------------------------------------ textile helpers

@@ -48,6 +48,7 @@ public final class Workspaces {
 
     /** Removes the workspace and everything in it. */
     public static void drop(DatabaseConfig config) {
+        PostgresConnectionFactory.closePool(config);
         try (var connection = PostgresConnectionFactory.openServer(config); var statement = connection.createStatement()) {
             statement.executeUpdate("DROP SCHEMA IF EXISTS " + config.schema() + " CASCADE");
         } catch (SQLException failure) {

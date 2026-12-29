@@ -54,6 +54,11 @@ public final class RegulonDesktop extends Application {
     private DatabaseConfig config;
     /** The real workspace: demos are created beside it and signing out of a demo returns to it. */
     private DatabaseConfig home;
+    /** Workspace chosen at start (--database); choosing another server opens the same one there. */
+    private String startSchema;
+    private static final java.util.prefs.Preferences SERVER_PREFS = java.util.prefs.Preferences.userNodeForPackage(RegulonDesktop.class).node("server");
+    /** What the Server dialog shows: the values typed last, so that a failed attempt can be corrected. */
+    private ServerSettings databaseServer;
     private String username;
     private boolean demo;
     private boolean closing;
@@ -120,7 +125,7 @@ public final class RegulonDesktop extends Application {
         String address = System.getenv("REGULON_SERVER_URL");
         if (address != null && !address.isBlank()) server = java.net.URI.create(address.strip());
         var database = getParameters().getNamed().getOrDefault("database", System.getenv().getOrDefault("REGULON_DATABASE", ""));
-        open(stage, database.isBlank() ? DatabaseConfig.defaultConfig() : DatabaseConfig.forSchema(database.strip()));
+        open(stage, ServerSettings.resolve(SERVER_PREFS, System.getenv("REGULON_DB_URL"), database.isBlank() ? DatabaseConfig.DEFAULT_SCHEMA : database.strip()));
     }
 
     void open(Stage stage, DatabaseConfig configuration) { open(stage, configuration, 1440, 900); }
@@ -128,7 +133,7 @@ public final class RegulonDesktop extends Application {
     /** Opens the sign-in screen in a scene of the given size (dev tools render 16:9 frames). */
     void open(Stage stage, DatabaseConfig configuration, double width, double height) {
         this.stage = stage;
-        config = configuration; home = configuration;
+        config = configuration; home = configuration; startSchema = configuration.schema();
         images = new ProductImages(config);
         stage.setTitle("REGULON - Textile Production Management");
         stage.setMinWidth(1120); stage.setMinHeight(740);
@@ -170,7 +175,7 @@ public final class RegulonDesktop extends Application {
         repeat.setVisible(false); repeat.setManaged(false);
         var repeatSlot = LoginTransitions.collapsible(repeat); // animates the field and its gap in/out
         var hint = label("Choose Initial setup to create a new workspace.", "form-hint");
-        hint.setWrapText(true);
+        hint.setWrapText(true); hint.setMinHeight(Region.USE_PREF_SIZE); // at the minimum window size the card scrolls instead of cutting the text
         var submit = button("Sign in", "primary", () -> {
             boolean create = setup.isSelected(), example = sample.isSelected();
             if ((create || example) && !password.getText().equals(repeat.getText())) {
@@ -219,23 +224,25 @@ public final class RegulonDesktop extends Application {
             password.clear(); repeat.clear();
             LoginTransitions.reveal(repeat, example || first);
             LoginTransitions.swapText(submit, example ? "Create demo workspace" : first ? "Create administrator account" : "Sign in");
-            LoginTransitions.swapText(hint, example ? "A sample 500-shirt workflow will be created in a separate database. Choose a password with 12–128 characters."
+            LoginTransitions.swapText(hint, example ? "A sample 500-shirt workflow will be created in a separate workspace. Choose a password with 12–128 characters."
                     : first ? "For the first administrator account only. Choose a password with 12–128 characters."
                     : "Enter your existing username and password.");
             message.setText("");
         });
-        message = label("", "error"); message.setWrapText(true);
+        message = label("", "error"); message.setWrapText(true); message.setMinHeight(Region.USE_PREF_SIZE);
         var location = label("Workspace - " + config.schema(), "path-label"); location.setTooltip(new Tooltip(config.describe()));
         // Restoring a backup needs no sign-in: it creates a NEW workspace (with its product photos) and switches to it.
         var restore = button("Restore backup…", "secondary", () -> restoreFromLogin(location)); restore.setId("login-restore");
+        var serverButton = button("Server…", "secondary", () -> chooseServer(location)); serverButton.setId("login-server");
         var workspaceSpace = new Region(); HBox.setHgrow(workspaceSpace, Priority.ALWAYS);
-        var workspaceBar = new HBox(10, location, workspaceSpace, restore); workspaceBar.setAlignment(Pos.CENTER_LEFT);
+        var workspaceBar = new HBox(10, location, workspaceSpace, serverButton, restore); workspaceBar.setAlignment(Pos.CENTER_LEFT);
         var tabs = SegmentedSlider.create(new HBox(4, signIn, setup, sample), modes);
         if (central()) {
             location.setText(server.getHost());
             location.setTooltip(new Tooltip(server.toString()));
             tabs.setVisible(false); tabs.setManaged(false);
             restore.setVisible(false); restore.setManaged(false);
+            serverButton.setVisible(false); serverButton.setManaged(false);
             hint.setText("Use the account provided by your administrator.");
         }
         var form = new VBox(16, label("SIGN IN TO YOUR WORKSPACE", "eyebrow"), title, subtitle, tabs,
@@ -243,6 +250,45 @@ public final class RegulonDesktop extends Application {
         form.setMaxWidth(540); form.setMaxHeight(Region.USE_PREF_SIZE); form.setPadding(new Insets(32, 40, 32, 40));
         boolean intro = !introShown && !skipIntro(); introShown = true;
         root.getChildren().setAll(LoginPresentation.create(form, intro));
+    }
+
+    /** Which PostgreSQL server this computer uses; stored only after a successful connection. */
+    private void chooseServer(Label locationLabel) {
+        if (!System.getenv().getOrDefault("REGULON_DB_URL", "").isBlank()) {
+            showNotice("The REGULON_DB_URL environment variable sets the server on this computer. Remove it to choose a server here."); return;
+        }
+        if (databaseServer == null) databaseServer = ServerSettings.load(SERVER_PREFS).orElse(ServerSettings.DEFAULTS);
+        new EntryForm(stage, "Database server")
+                .note("One computer runs the database and the others connect to it over the network. Leave the password empty to keep the current one.")
+                .check("local", "Default server on this computer (Docker, port 5433; ignores the fields below)", false)
+                .text("host", "Server address", databaseServer.host()).text("port", "Port", databaseServer.port())
+                .text("database", "Database", databaseServer.database()).text("user", "User name", databaseServer.user()).secret("password", "Password")
+                .show().ifPresent(v -> {
+                    if (v.checked("local")) {
+                        ServerSettings.forget(SERVER_PREFS); databaseServer = null;
+                        openWorkspace(DatabaseConfig.forSchema(startSchema), locationLabel);
+                        showNotice("Using the default server on this computer (Docker, port 5433)."); return;
+                    }
+                    var password = new String(v.secret("password"));
+                    var typed = new ServerSettings(v.text("host"), v.text("port"), v.text("database"), v.text("user"), password.isEmpty() ? databaseServer.password() : password);
+                    databaseServer = typed;
+                    DatabaseConfig target;
+                    try { target = typed.config(startSchema); } catch (IllegalArgumentException invalid) { message.setText(invalid.getMessage()); return; }
+                    run(() -> com.regulon.common.infrastructure.database.Workspaces.exists(target), ignored -> {
+                        typed.save(SERVER_PREFS);
+                        openWorkspace(target, locationLabel);
+                        showNotice("Connected to " + typed.host() + ". Sign in with an account from that server.");
+                    });
+                });
+    }
+
+    /** Makes a workspace the real one while the sign-in screen is open. */
+    private void openWorkspace(DatabaseConfig workspace, Label locationLabel) {
+        config = workspace; home = config;
+        images = new ProductImages(config);
+        demo = false;
+        locationLabel.setText("Workspace - " + config.schema());
+        locationLabel.setTooltip(new Tooltip(config.describe()));
     }
 
     private void restoreFromLogin(Label locationLabel) {
@@ -272,11 +318,7 @@ public final class RegulonDesktop extends Application {
                 return restored;
             } finally { if (password != null) Arrays.fill(password, '\0'); }
         }, restored -> {
-            config = restored; home = config;
-            images = new ProductImages(config);
-            demo = false;
-            locationLabel.setText("Workspace - " + config.schema());
-            locationLabel.setTooltip(new Tooltip(config.describe()));
+            openWorkspace(restored, locationLabel);
             showNotice("Backup and product photos restored to workspace " + restored.schema() + ". Sign in with an account from that backup.");
         });
     }
@@ -337,7 +379,7 @@ public final class RegulonDesktop extends Application {
         rail = new NavIndicator(items);
         var navScroll = new ScrollPane(rail); navScroll.setFitToWidth(true); navScroll.getStyleClass().add("nav-scroll"); VBox.setVgrow(navScroll, Priority.ALWAYS);
         var signOut = button("Sign out", "nav-button", this::logout); signOut.setGraphic(Icons.of("Sign out")); signOut.setGraphicTextGap(11); signOut.setMaxWidth(Double.MAX_VALUE);
-        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : central() ? "SHARED WORKSPACE" : "LOCAL WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
+        var workspaceTag = new HBox(8, label("", "live-dot"), label(demo ? "DEMO WORKSPACE" : central() ? "SHARED WORKSPACE" : "LIVE WORKSPACE", "brand-caption")); workspaceTag.setAlignment(Pos.CENTER_LEFT); workspaceTag.setPadding(new Insets(0, 0, 0, 12));
         nav.getChildren().addAll(navScroll, new Separator(), workspaceTag, signOut);
         shell.setLeft(nav);
         // Top bar: greeting, command palette trigger (Ctrl+K), theme switch and account.

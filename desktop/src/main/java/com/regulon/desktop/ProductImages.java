@@ -27,11 +27,17 @@ final class ProductImages {
         this.products = products; this.session = session; directory = null;
     }
 
-    /** Photos of a workspace live on this computer, beside Regulon's other local files: one folder per workspace. */
+    /**
+     * Photos of a workspace live on this computer, beside Regulon's other local files: one folder per workspace and,
+     * except for the default server, per server address, because every server has its own "regulon" workspace.
+     * shortcut: photos follow the address, so a server whose IP changes starts an empty folder; store photos in the database when the team shares them.
+     */
     static Path workspaceDirectory(DatabaseConfig workspace) {
         String local = System.getenv("LOCALAPPDATA");
         Path data = local != null && !local.isBlank() ? Path.of(local) : Path.of(System.getProperty("user.home"), ".local", "share");
-        return data.resolve("Regulon").resolve("desktop-assets").resolve(workspace.schema() + ".images");
+        String server = workspace.url().equals(DatabaseConfig.DEFAULT_URL) ? ""
+                : workspace.describe().replaceFirst("^.* @ ", "@").replaceAll("[^\\p{L}\\p{N}@._-]", "_");
+        return data.resolve("Regulon").resolve("desktop-assets").resolve(workspace.schema() + server + ".images");
     }
 
     Image sample() { return Sample.IMAGE; }

@@ -57,8 +57,9 @@ yapılan işi vurgulayın.
 
 ## Olası sorular
 
-- **Veriler nerede?** PostgreSQL 16'da; her çalışma alanı ayrı bir şemadır. Şu an her geliştirici kendi Docker
-  sunucusunu kullanıyor; aynı sunucuya birden çok bilgisayarın bağlanması `REGULON_DB_URL` ile mümkündür.
+- **Veriler nerede?** PostgreSQL 16'da; her çalışma alanı ayrı bir şemadır. Sunucu bu
+  bilgisayarda (Docker) veya ağdaki başka bir laptopta olabilir; diğer bilgisayarlar giriş ekranındaki **Server…** ile
+  aynı verilere bağlanır.
 - **Yanlış giriş olursa?** Her işlem tek transaction'dır; kural ihlalinde hiçbir şey kaydedilmez ve kullanıcıya
   neden gösterilir (ör. sayım sırasında hareket gören rulo, rezervin altına düşen sayım).
 - **Fire nasıl hesaplanıyor?** Kesimde net tüketim reçeteye eşit tutulur; fazlası fire olarak kaydedilir, top
